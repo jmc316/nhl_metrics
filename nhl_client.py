@@ -56,7 +56,7 @@ def get_sched_data(week, dow, is_historical):
                 weekly_sched[cons.away_team_score_col] = [item['score'] for item in weekly_sched_raw[cons.away_team_col]]
                 weekly_sched[cons.home_team_score_col] = [item['score'] for item in weekly_sched_raw[cons.home_team_col]]
                 weekly_sched[cons.last_period_col] = [item['lastPeriodType'] for item in weekly_sched_raw[cons.game_outcome_col]]
-            except KeyError:
+            except (KeyError, TypeError):
                 weekly_sched[cons.away_team_score_col] = None
                 weekly_sched[cons.home_team_score_col] = None
                 weekly_sched[cons.last_period_col] = None
