@@ -188,6 +188,9 @@ team_feat_windows = [5, 20]
 goalie_feat_windows = [3] #, 15, 'Season']
 goalie_feat_windows_2 = [7] # [1, 3, 5, 7, 9, 11, 13, 14, 'Season']
 goalie_feat_prefixes = [None, 'ev', 'pp', 'sh']
+odds_url = 'https://api.the-odds-api.com/v4/sports/icehockey_nhl/odds/'
+odds_api_key = '2e852f35033b46fc77c0247ad36c9d96' # https://the-odds-api.com/#get-access
+odds_book = 'draftkings'
 
 tiebreaker_cols = [total_points_col, points_percentage_col, total_reg_wins_col, total_reg_ot_wins_col,
                    total_wins_col, goal_diff_col, total_goals_for_col]

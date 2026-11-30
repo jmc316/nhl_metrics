@@ -96,6 +96,79 @@ Then follow terminal prompts:
   - Update Predictions (to-date or historical as-of date)
   - Playoff Spot Probability (simulation count n)
 
+## Automatic Odds Updates (Free)
+
+The schedule update also refreshes upcoming NHL moneylines from
+[The Odds API](https://the-odds-api.com/) when `ODDS_API_KEY` is configured.
+The existing CSV schema in `util_data/all_time_schedule_odds.csv` is unchanged.
+No paid or historical endpoints are used.
+
+1. Sign up for a free API key (currently 500 credits/month).
+2. Set the key in PowerShell, then run either the full daily pipeline or the
+   lightweight odds-only refresh from the project root:
+
+   ```powershell
+   $env:ODDS_API_KEY = '<your API key>'
+   python odds.py
+   # Or refresh schedules, odds, features and predictions:
+   python daily_update.py
+   ```
+
+The odds-only command uses the schedule already in the CSV; run the schedule
+update first if the file does not exist or games have been rescheduled. The
+standalone command resolves the CSV relative to the project, not the shell's
+working directory.
+
+DraftKings is the default sportsbook. Set `ODDS_API_BOOKMAKER` to a single
+[bookmaker slug](https://the-odds-api.com/sports-odds-data/bookmaker-apis.html)
+to choose another supported book. Both prices always come from the same
+bookmaker and two-way `h2h` market (full-game winner, including overtime and
+shootout); no alternative book or regulation-only market is substituted.
+Keep the bookmaker consistent over time: existing manual/historical prices
+are preserved, and the CSV does not record their source.
+
+Each run makes one bulk request for all available NHL games, costing one
+credit for one market and one bookmaker, not one credit per game. Four
+refreshes daily cost up to 124 credits in a 31-day month. Full schedule updates
+also make this request, so include them in your budget. The remaining credit
+count is printed after each successful request.
+
+### Behavior and Limitations
+
+- Events are matched to NHL `gameId` using normalized home/away names and the
+  Eastern game date. Ambiguous or duplicate matches fail instead of guessing.
+- Only games with future start times and no recorded results are refreshed.
+  Live and completed games retain their saved pregame prices.
+- A missing bookmaker, incomplete moneyline, or unmatched event is reported;
+  existing values are retained. Games not yet offered remain blank.
+- The last saved pregame price is **not guaranteed to be the closing line**.
+  This integration cannot backfill missed games or historical closing odds.
+- Without a key, schedule updates warn and preserve saved odds; the standalone
+  odds command requires a key. HTTP, validation and file-write failures stop
+  the update. The existing CSV is replaced atomically only after success.
+- A failed odds fetch stops the full pipeline before updated schedule files
+  are saved; resolve the error and rerun. No automatic retries consume credits.
+
+### Scheduling on Windows
+
+Use Windows Task Scheduler to run `odds.py` a few times daily without retraining:
+
+- **Program/script:** the full path to your Python executable
+  (`python -c "import sys; print(sys.executable)"`).
+- **Arguments:** `"C:\Users\JCarl\Desktop\nhl_metrics\odds.py"`.
+- **Start in:** `C:\Users\JCarl\Desktop\nhl_metrics`.
+- Set the desired daily triggers and select **Do not start a new instance**
+  if the task is already running. Avoid overlap with the full daily update.
+
+The scheduled task's Windows account must have `ODDS_API_KEY` in its persistent
+user environment; `$env:ODDS_API_KEY` above only sets it for the current shell.
+Configure it locally through Windows Environment Variables, not in source code,
+task arguments, or committed files. Restart the task's launching process/session
+after changing its environment. Do not share the key in chat or commit it.
+
+Run the offline ETL tests with `python -m unittest test_odds -v`. They do not
+call the live API or change the real odds CSV.
+
 ## Main Outputs
 
 Generated files are saved under dated folders in output/season_predictions/{date}/, including:

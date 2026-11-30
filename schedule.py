@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from datetime import datetime as dt
 from utils.file_utils import csvLoad, csvSave
 from start_goalie import predict_starting_goalies, predict_starting_goalies_simple
+from odds import update_odds_file
 
 
 def sched_update():
@@ -141,7 +142,8 @@ def sched_update():
     ##############################################
 
     # update the odds file
-    update_odds_file(sched_df)
+    sched_df[cons.starttime_est_col] = pd.to_datetime(sched_df[cons.starttime_utc_col]).dt.tz_convert(cons.est_tz)
+    update_odds_file()
 
     # create a list of the files to save
     seasons_to_update = []
@@ -268,31 +270,3 @@ def clean_schedule_df(data_df):
             data_df[col] = data_df[col].astype(int)
 
     return data_df
-
-
-def update_odds_file(sched_df):
-
-    print('Updating odds file...')
-
-    sched_df[cons.starttime_est_col] = pd.to_datetime(sched_df[cons.starttime_utc_col]).dt.tz_convert(cons.est_tz)
-
-    # load the odds data
-    odds_df = csvLoad(cons.util_data_folder, cons.sched_odds_filename)
-
-    # merge the future schedule with the existing odds data
-    odds_data_cols = [cons.game_id_col, cons.home_odds_col, cons.away_odds_col]
-    updated_odds_df = pd.merge(odds_df[odds_data_cols], sched_df, on=cons.game_id_col, how='right')
-
-    # only include seasons with odds data
-    updated_odds_df = updated_odds_df.loc[updated_odds_df[cons.season_name_col] >= '20252026']
-    updated_odds_df = updated_odds_df[[cons.game_id_col, cons.season_name_col, cons.game_type_col, 
-                                       cons.starttime_utc_col, cons.venue_timezone_col, cons.venue_col,
-                                       cons.home_team_name_col, cons.away_team_name_col, cons.home_team_score_col,
-                                       cons.away_team_score_col, cons.last_period_col, cons.home_odds_col,
-                                       cons.away_odds_col, cons.starttime_est_col]]
-
-    updated_odds_df.sort_values(by=[cons.starttime_utc_col, cons.home_team_name_col], inplace=True)
-    updated_odds_df.reset_index(drop=True, inplace=True)
-
-    # save the updated odds data back to the CSV file
-    csvSave(updated_odds_df, cons.util_data_folder, cons.sched_odds_filename)
