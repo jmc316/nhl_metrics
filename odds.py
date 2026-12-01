@@ -151,13 +151,35 @@ def refresh_odds(odds_df):
     return odds_df
 
 
-def update_odds_file():
+def update_odds_file(sched_df):
 
     print('Updating odds file...')
 
     # read in odds file
     path = cons.util_data_folder + cons.sched_odds_filename
     odds_df = pd.read_csv(path, dtype={cons.season_name_col: str})
+
+    # add scores to the odds DataFrame from the schedule DataFrame
+    odds_df = odds_df.merge(
+        sched_df[[cons.game_id_col, cons.home_team_score_col, cons.away_team_score_col, cons.last_period_col]],
+        on=cons.game_id_col,
+        how='left'
+    )
+
+    # replace the score columns
+    odds_df[cons.home_team_score_col] = odds_df[cons.home_team_score_col + '_y']
+    odds_df[cons.away_team_score_col] = odds_df[cons.away_team_score_col + '_y']
+    odds_df[cons.last_period_col] = odds_df[cons.last_period_col + '_y']
+    odds_df.drop(columns=[cons.home_team_score_col + '_x', cons.home_team_score_col + '_y',
+                          cons.away_team_score_col + '_x', cons.away_team_score_col + '_y',
+                          cons.last_period_col + '_x', cons.last_period_col + '_y'], inplace=True)
+
+    # reset the column order
+    col_order = [cons.game_id_col, cons.season_name_col, cons.game_type_col, cons.starttime_utc_col,
+                 cons.venue_timezone_col, cons.venue_col, cons.home_team_name_col, cons.away_team_name_col,
+                 cons.home_team_score_col, cons.away_team_score_col, cons.last_period_col,
+                 cons.home_odds_col, cons.away_odds_col, cons.starttime_est_col]
+    odds_df = odds_df[col_order]
 
     # get the odds for the next games
     odds_df = refresh_odds(odds_df)
