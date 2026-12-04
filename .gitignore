@@ -194,3 +194,7 @@ utils/skl_utils_AUCFeatSet.py
 # work cycle files
 to_dos.txt
 task_board.txt
+
+# mlflow
+mlflow.db
+mlruns/

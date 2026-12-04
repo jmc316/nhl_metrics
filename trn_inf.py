@@ -1,3 +1,5 @@
+import mlflow
+
 import playoffs
 
 import pandas as pd
@@ -27,22 +29,29 @@ def todate_predict():
 
     today_dt = dt.now().date().strftime(cons.date_format_yyyy_mm_dd)
 
-    print('Updating predictions for current season...\n')
-    feature_df, _ = predict_season(to_csv=True, rnd_prob=False, today_dt=today_dt)
-    feature_df_game_points = nhlu.assign_game_points(feature_df.loc[(feature_df[cons.game_type_col]==2) & (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col]))])
-    season_results_df = nhlu.generate_final_standings(feature_df_game_points, today_dt, to_csv=True)
-    if not feature_df.loc[(feature_df[cons.game_type_col]==2) &
-                      (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col])) &
-                      feature_df[cons.last_period_col].isna()].empty:
-        season_name = feature_df[cons.season_name_col].max()[:4] + '-' + feature_df[cons.season_name_col].max()[4:]
-        nhlu.nhl_team_standings(season_name, today_dt, season_results_df)
-    playoff_df, _, _, _ = playoffs.playoff_tree_predictions(feature_df, season_results_df, today_dt)
+    with mlflow.start_run(run_name=f'inf_{today_dt.replace("-", "")}_{dt.now().strftime("%Y%m%d")}'):
 
-    # set the first comparison date to the first date of the current season
-    prob_date_since = playoff_df.loc[playoff_df[cons.season_name_col]==playoff_df[cons.season_name_col].max(),
-                                     cons.starttime_est_col].dt.date.min().strftime(cons.date_format_yyyy_mm_dd)
-    half_kelly_bankroll, qtr_kelly_bankroll = daily_probability(today_dt, season=playoff_df[cons.season_name_col].max(), date_since=prob_date_since)
-    new_pred_disp(playoff_df, today_dt, half_kelly_bankroll, qtr_kelly_bankroll)
+        print('Updating predictions for current season...\n')
+        feature_df, model = predict_season(to_csv=True, rnd_prob=False, today_dt=today_dt)
+        feature_df_game_points = nhlu.assign_game_points(feature_df.loc[(feature_df[cons.game_type_col]==2) & (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col]))])
+        season_results_df = nhlu.generate_final_standings(feature_df_game_points, today_dt, to_csv=True)
+        if not feature_df.loc[(feature_df[cons.game_type_col]==2) &
+                        (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col])) &
+                        feature_df[cons.last_period_col].isna()].empty:
+            season_name = feature_df[cons.season_name_col].max()[:4] + '-' + feature_df[cons.season_name_col].max()[4:]
+            nhlu.nhl_team_standings(season_name, today_dt, season_results_df)
+        playoff_df, _, _, _ = playoffs.playoff_tree_predictions(feature_df, season_results_df, today_dt)
+
+        # set the first comparison date to the first date of the current season
+        prob_date_since = playoff_df.loc[playoff_df[cons.season_name_col]==playoff_df[cons.season_name_col].max(),
+                                        cons.starttime_est_col].dt.date.min().strftime(cons.date_format_yyyy_mm_dd)
+        half_kelly_bankroll, qtr_kelly_bankroll = daily_probability(today_dt, season=playoff_df[cons.season_name_col].max(), date_since=prob_date_since)
+        new_pred_disp(playoff_df, today_dt, half_kelly_bankroll, qtr_kelly_bankroll)
+
+        # mlflow metrics logging
+        mlflow_inf_metric_log(playoff_df, model)
+
+        mlflow.end_run()
 
 
 def historic_predict(today_dt=None):
@@ -50,20 +59,53 @@ def historic_predict(today_dt=None):
     if today_dt is None:
         today_dt = get_asofdate()
 
-    print(f'Updating predictions for current season as of {today_dt}...\n')
-    feature_df, _ = predict_season(to_csv=True, rnd_prob=False, today_dt=today_dt)
-    feature_df_game_points = nhlu.assign_game_points(feature_df.loc[(feature_df[cons.game_type_col]==2) & (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col]))])
-    season_results_df = nhlu.generate_final_standings(feature_df_game_points, today_dt, to_csv=True)
-    if not feature_df.loc[(feature_df[cons.game_type_col]==2) &
-                      (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col])) &
-                      feature_df[cons.last_period_col].isna()].empty:
-        nhlu.nhl_team_standings(season_results_df, today_dt=today_dt)
-    playoff_df, _, _, _ = playoffs.playoff_tree_predictions(feature_df, season_results_df, today_dt)
+    with mlflow.start_run(run_name=f'inf_{today_dt.replace("-", "")}_{dt.now().strftime("%Y%m%d")}'):
 
-    # set the first comparison date to the first date of the current season
-    prob_date_since = playoff_df.loc[playoff_df[cons.season_name_col]==playoff_df[cons.season_name_col].max(),
-                                        cons.starttime_est_col].dt.date.min().strftime(cons.date_format_yyyy_mm_dd)
-    daily_probability(today_dt, date_since=prob_date_since, season=playoff_df[cons.season_name_col].max())
+        print(f'Updating predictions for current season as of {today_dt}...\n')
+        feature_df, model = predict_season(to_csv=True, rnd_prob=False, today_dt=today_dt)
+        feature_df_game_points = nhlu.assign_game_points(feature_df.loc[(feature_df[cons.game_type_col]==2) & (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col]))])
+        season_results_df = nhlu.generate_final_standings(feature_df_game_points, today_dt, to_csv=True)
+        if not feature_df.loc[(feature_df[cons.game_type_col]==2) &
+                        (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col])) &
+                        feature_df[cons.last_period_col].isna()].empty:
+            nhlu.nhl_team_standings(season_results_df, today_dt=today_dt)
+        playoff_df, _, _, _ = playoffs.playoff_tree_predictions(feature_df, season_results_df, today_dt)
+
+        # set the first comparison date to the first date of the current season
+        prob_date_since = playoff_df.loc[playoff_df[cons.season_name_col]==playoff_df[cons.season_name_col].max(),
+                                            cons.starttime_est_col].dt.date.min().strftime(cons.date_format_yyyy_mm_dd)
+        daily_probability(today_dt, date_since=prob_date_since, season=playoff_df[cons.season_name_col].max())
+
+        # mlflow metrics logging
+        mlflow_inf_metric_log(playoff_df, model)
+
+        mlflow.end_run()
+
+
+def mlflow_inf_metric_log(playoff_df, model):
+
+    data_df_fut = playoff_df[playoff_df[cons.last_period_col].isna()]
+    mlflow.log_metric("mean_home_win_prob", data_df_fut[cons.home_win_prob_col].mean())
+    mlflow.log_metric("pct_pred_home_win", data_df_fut[cons.home_team_win_col].sum()/len(data_df_fut))
+    mlflow.log_metric("n_games_pred", len(data_df_fut))
+
+    # add the mean and std values of the features used for prediction to a dict
+    feat_metrics_dict = {}
+    for feature in model.feature_names_in_:
+        if data_df_fut[feature].dtype == 'float64':
+            feat_metrics_dict[feature] = {
+                "mean": data_df_fut[feature].mean(),
+                "std": data_df_fut[feature].std(),
+                "min": data_df_fut[feature].min(),
+                "max": data_df_fut[feature].max()
+            }
+        else:
+            feat_metrics_dict[feature] = {
+                "unique_values": list(data_df_fut[feature].unique()),
+                "num_unique_values": data_df_fut[feature].nunique()
+            }
+    # log the metrics to mlflow to detect data drift
+    mlflow.log_dict(feat_metrics_dict, "feature_metrics.json")
 
 
 def historic_range_predict():

@@ -6,3 +6,4 @@ geopy==2.4.1
 diagrams==1.2.0
 requests==2.33.1
 bs4==0.0.2
+mlflow==3.18.0

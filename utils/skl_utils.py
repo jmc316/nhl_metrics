@@ -2,18 +2,23 @@
 
 import os
 import shap
+import mlflow
 import warnings
 import matplotlib
+import mlflow.sklearn
 
 import numpy as np
 import pandas as pd
 import constants as cons
 import matplotlib.pyplot as plt
 
+from mlflow import MlflowClient
+from datetime import datetime as dt
+from mlflow.models import infer_signature
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.inspection import permutation_importance
 from utils.file_utils import pklLoad, pklSave, txtSave
-from sklearn.preprocessing import LabelEncoder, OneHotEncoder
+from sklearn.preprocessing import LabelEncoder
 from sklearn.metrics import accuracy_score, roc_auc_score, log_loss, brier_score_loss
 
 # avoid garbage collection
@@ -24,6 +29,10 @@ matplotlib.use('Agg')
 os.environ.setdefault('PYTHONWARNINGS', 'ignore::UserWarning:sklearn.utils.parallel')
 warnings.filterwarnings('ignore', category=UserWarning, module=r'sklearn\.utils\.parallel')
 warnings.filterwarnings('ignore', message='.*sklearn.utils.parallel.delayed.*')
+
+# local DB; the MLFlow Model Registry needs a DB backend
+mlflow.set_tracking_uri("sqlite:///mlflow.db")   
+mlflow.set_experiment("nhl_metrics")
 
 
 def preprocess_feature_data(data_df_in):
@@ -78,107 +87,165 @@ def model_train(data_df, feature_list, save_model=True):
     model on all completed games.
     """
 
+    act_thrudate = str(data_df.loc[data_df[cons.last_period_col].notna(), cons.starttime_est_col].dt.date.max()).replace('-', '')
+
+    # create a sorted dataframe with specifically completed games for training and validation
     actual_df = data_df[data_df[cons.home_team_win_col].notna()].sort_values(by=[cons.game_id_col, cons.starttime_est_col, cons.home_team_name_col], ascending=True)
 
     if save_model:
-        # get the unique seasons in the dataframe, sorted
-        seasons = sorted(actual_df[cons.season_name_col].unique())
+        with mlflow.start_run(run_name=f'trn_{act_thrudate}_{dt.now().strftime("%Y%m%d")}') as run:
 
-        # Walk-forward loop: train on all seasons up to N, validate on season N+1
-        fold_results = []
+            mlflow_run_id = run.info.run_id
+        
+            # log the most recent game date to mlflow as a tag
+            mlflow.set_tag("data_through", act_thrudate)
+    
+            # log feature list to mlflow
+            mlflow.log_dict({"features": feature_list}, "features.json")
 
-        for i in range(1, len(seasons)):
-            train_seasons = seasons[:i]
-            val_season = seasons[i]
+            # get the unique seasons in the dataframe, sorted
+            seasons = sorted(actual_df[cons.season_name_col].unique())
 
-            train_df = actual_df[actual_df[cons.season_name_col].isin(train_seasons)]
-            val_df = actual_df[actual_df[cons.season_name_col] == val_season]
+            # Walk-forward loop: train on all seasons up to N, validate on season N+1
+            fold_results = []
 
-            X_train, y_train = train_df[feature_list], train_df[cons.home_team_win_col]
-            X_val, y_val = val_df[feature_list], val_df[cons.home_team_win_col]
+            # loop through each season as a fold for validation sets
+            for i in range(1, len(seasons)):
+                train_seasons = seasons[:i]
+                val_season = seasons[i]
 
-            val_model = init_model(random_state_in=42)
-            val_model.fit(X_train[feature_list], y_train)
+                train_df = actual_df[actual_df[cons.season_name_col].isin(train_seasons)]
+                val_df = actual_df[actual_df[cons.season_name_col] == val_season]
 
-            preds = val_model.predict(X_val)
-            probs = val_model.predict_proba(X_val)[:, 1]  # probability of the positive class
+                X_train, y_train = train_df[feature_list], train_df[cons.home_team_win_col]
+                X_val, y_val = val_df[feature_list], val_df[cons.home_team_win_col]
 
-            fold_result = {
-                'train_seasons': train_seasons,
-                'val_season': val_season,
-                'n_train': len(X_train),
-                'n_val': len(X_val),
-                'accuracy': accuracy_score(y_val, preds),
-                'auc': roc_auc_score(y_val, probs),
-                'log_loss': log_loss(y_val, probs),
-                'brier': brier_score_loss(y_val, probs)
-            }
-            fold_results.append(fold_result)
+                val_model = init_model(random_state_in=42)
+                val_model.fit(X_train[feature_list], y_train)
 
-        fold_results_df = pd.DataFrame(fold_results)
-        print('\nValidation Set Results:')
-        print(fold_results_df)
+                preds = val_model.predict(X_val)
+                probs = val_model.predict_proba(X_val)[:, 1]  # probability of the positive class
 
-        tot_accuracy = (fold_results_df['accuracy'] * fold_results_df['n_val']).sum() / fold_results_df['n_val'].sum()
-        tot_auc = (fold_results_df['auc'] * fold_results_df['n_val']).sum() / fold_results_df['n_val'].sum()
-        tot_log_loss = (fold_results_df['log_loss'] * fold_results_df['n_val']).sum() / fold_results_df['n_val'].sum()
-        tot_brier = (fold_results_df['brier'] * fold_results_df['n_val']).sum() / fold_results_df['n_val'].sum()
+                fold_result = {
+                    'train_seasons': train_seasons,
+                    'val_season': val_season,
+                    'n_train': len(X_train),
+                    'n_val': len(X_val),
+                    'accuracy': accuracy_score(y_val, preds),
+                    'auc': roc_auc_score(y_val, probs),
+                    'log_loss': log_loss(y_val, probs),
+                    'brier': brier_score_loss(y_val, probs)
+                }
+                fold_results.append(fold_result)
 
-        baseline_acc = (actual_df[cons.home_team_win_col] == 1).mean()
-        print(f"Baseline Accuracy:              {baseline_acc:.3f}")
-        print(f"Avg Model Validation Accuracy:      {tot_accuracy:.4f}")
-        print(f"Target AUC:                     0.68")
-        print(f"Avg Model Validation AUC:           {tot_auc:.4f}")
-        print(f"Avg Model Validation Log Loss:      {tot_log_loss:.4f}")
-        print(f"Avg Model Validation Brier Score:  {tot_brier:.4f}")
+                # log fold results to mlflow
+                mlflow.log_metric("val_auc", fold_result['auc'], step=i)
+                mlflow.log_metric("val_accuracy", fold_result['accuracy'], step=i)
+                mlflow.log_metric("val_log_loss", fold_result['log_loss'], step=i)
+                mlflow.log_metric("val_brier", fold_result['brier'], step=i)
+                mlflow.log_metric("val_brier", fold_result['brier'], step=i)
+                mlflow.log_metric("val_n_train", fold_result['n_train'], step=i)
+                mlflow.log_metric("val_n_val", fold_result['n_val'], step=i)
 
-        # train a final model on all actual data to use for the prediction set
-        print('\nFinalizing model data...')
+            fold_results_df = pd.DataFrame(fold_results)
+            print('\nValidation Set Results:')
+            print(fold_results_df)
+
+            # calculate overall validation metrics weighted by the number of validation samples
+            tot_accuracy = (fold_results_df['accuracy'] * fold_results_df['n_val']).sum() / fold_results_df['n_val'].sum()
+            tot_auc = (fold_results_df['auc'] * fold_results_df['n_val']).sum() / fold_results_df['n_val'].sum()
+            tot_log_loss = (fold_results_df['log_loss'] * fold_results_df['n_val']).sum() / fold_results_df['n_val'].sum()
+            tot_brier = (fold_results_df['brier'] * fold_results_df['n_val']).sum() / fold_results_df['n_val'].sum()
+            
+            # log overall validation metrics to mlflow
+            mlflow.log_metric("val_tot_accuracy", tot_accuracy)
+            mlflow.log_metric("val_tot_auc", tot_auc)
+            mlflow.log_metric("val_tot_log_loss", tot_log_loss)
+            mlflow.log_metric("val_tot_brier", tot_brier)
+
+            # terminal updates on overall validation metrics
+            baseline_acc = (actual_df[cons.home_team_win_col] == 1).mean()
+            print(f"Baseline Accuracy:              {baseline_acc:.3f}")
+            print(f"Avg Model Validation Accuracy:      {tot_accuracy:.4f}")
+            print(f"Target AUC:                     0.68")
+            print(f"Avg Model Validation AUC:           {tot_auc:.4f}")
+            print(f"Avg Model Validation Log Loss:      {tot_log_loss:.4f}")
+            print(f"Avg Model Validation Brier Score:  {tot_brier:.4f}")
+
+            # train a final model on all actual data to use for the prediction set
+            print('\nFinalizing model data...')
+
     final_model = init_model(random_state_in=42)
     final_model.fit(actual_df[feature_list], actual_df[cons.home_team_win_col])
 
     if save_model:
-        X_all, y_all = actual_df[feature_list], actual_df[cons.home_team_win_col]
+        with mlflow.start_run(run_id=mlflow_run_id):
+        
+            X_all, y_all = actual_df[feature_list], actual_df[cons.home_team_win_col]
 
-        # n_jobs=-1 spawns loky worker processes that re-emit the harmless delayed-propagation UserWarning
-        # regardless of module-level filters, so suppress it locally around this call too
-        with warnings.catch_warnings():
-            warnings.filterwarnings('ignore', category=UserWarning, module=r'sklearn\.utils\.parallel')
-            perm_imp_result = permutation_importance(
+            # n_jobs=-1 spawns loky worker processes that re-emit the harmless delayed-propagation UserWarning
+            # regardless of module-level filters, so suppress it locally around this call too
+            with warnings.catch_warnings():
+                warnings.filterwarnings('ignore', category=UserWarning, module=r'sklearn\.utils\.parallel')
+                perm_imp_result = permutation_importance(
+                    final_model,
+                    X_all,
+                    y_all,
+                    n_repeats=10,    # shuffle each feature 10x, average the effect
+                    random_state=42,
+                    n_jobs=-1,       # parallelize across cores
+                    scoring='accuracy'     # or 'neg_mean_squared_error', etc.
+                )
+
+            # create a dataframe for permutation importance resultss
+            perm_imp_df = pd.DataFrame({
+                'feature': X_all.columns,
+                'importance_mean': perm_imp_result.importances_mean,
+                'importance_std': perm_imp_result.importances_std
+            }).sort_values('importance_mean', ascending=False)
+            print('\nPermutation Importance:')
+            print(perm_imp_df)
+
+            # log permutation importance table to mlflow
+            mlflow.log_table(perm_imp_df, "permutation_importance.json")
+
+            print('\nFeature Correlation Analysis:')
+            corr_matrix = X_all.corr()
+
+            # find all correlations that are greater than .7
+            high_corr_pairs = []
+            for i in range(len(corr_matrix.columns)):
+                for j in range(i):
+                    if abs(corr_matrix.iloc[i, j]) > 0.7:
+                        high_corr_pairs.append((corr_matrix.columns[i], corr_matrix.columns[j], corr_matrix.iloc[i, j]))
+
+            print('High Correlation Pairs (>|0.7|):')
+            for pair in high_corr_pairs:
+                print(f'{pair[0]} - {pair[1]}: {pair[2]:.2f}')
+
+            print('\nSaving model file...')
+            # pklSave(final_model, cons.model_files_folder, cons.sklearn_model_filename)
+
+            # prepare input example and signature for MLflow model logging
+            X_log = X_all.astype("float64")
+            X_log.columns = X_log.columns.astype(object)
+            signature = infer_signature(X_log, final_model.predict_proba(X_log))
+            mlflow_info = mlflow.sklearn.log_model(
                 final_model,
-                X_all,
-                y_all,
-                n_repeats=10,    # shuffle each feature 10x, average the effect
-                random_state=42,
-                n_jobs=-1,       # parallelize across cores
-                scoring='accuracy'     # or 'neg_mean_squared_error', etc.
+                name="model", # older MLflow versions use artifact_path="model"
+                skops_trusted_types=["sklearn.tree._tree.Tree"],
+                signature=signature,
+                input_example=X_log.head(5),
+                registered_model_name="skl_rf_model",
             )
 
-        perm_imp_df = pd.DataFrame({
-            'feature': X_all.columns,
-            'importance_mean': perm_imp_result.importances_mean,
-            'importance_std': perm_imp_result.importances_std
-        }).sort_values('importance_mean', ascending=False)
+            # set the "champion" alias for the registered model version
+            MlflowClient().set_registered_model_alias("skl_rf_model", "champion", mlflow_info.registered_model_version)
 
-        print('\nPermutation Importance:')
-        print(perm_imp_df)
+            # log final model parameters to mlflow
+            mlflow.log_params(final_model.get_params())
 
-        print('\nFeature Correlation Analysis:')
-        corr_matrix = X_all.corr()
-
-        # find all correlations that are greater than .7
-        high_corr_pairs = []
-        for i in range(len(corr_matrix.columns)):
-            for j in range(i):
-                if abs(corr_matrix.iloc[i, j]) > 0.7:
-                    high_corr_pairs.append((corr_matrix.columns[i], corr_matrix.columns[j], corr_matrix.iloc[i, j]))
-
-        print('High Correlation Pairs (>|0.7|):')
-        for pair in high_corr_pairs:
-            print(f'{pair[0]} - {pair[1]}: {pair[2]:.2f}')
-
-        print('\nSaving model file...')
-        pklSave(final_model, cons.model_files_folder, cons.sklearn_model_filename)
+            mlflow.end_run()
 
     return final_model
 
@@ -188,13 +255,14 @@ def model_inference(data_df, feature_list, today_dt, rnd_prob=False, model=None)
 
     # if the model is not passed in, load it from the pkl file
     if not model:
-        model = pklLoad(cons.model_files_folder, cons.sklearn_model_filename)
+        # model = pklLoad(cons.model_files_folder, cons.sklearn_model_filename)
+        model = mlflow.sklearn.load_model("models:/skl_rf_model@champion")
 
     x_predict_df = data_df[data_df[cons.home_team_win_col].isna()][feature_list]
 
     # save the features used to create this model for future reference
-    txtSave(feature_list, cons.season_pred_folder.format(date=today_dt), cons.model_features_filename.format(model='skl_rf'))
-
+    # txtSave(feature_list, cons.season_pred_folder.format(date=today_dt), cons.model_features_filename.format(model='skl_rf'))
+        
     # make predictions on the prediction set
     predictset_predictions = model.predict(x_predict_df)
 
@@ -218,15 +286,15 @@ def model_inference(data_df, feature_list, today_dt, rnd_prob=False, model=None)
         predict_df[cons.away_win_prob_col] = away_win_prob
 
     data_df.update(predict_df[[cons.home_team_win_col,
-                               cons.home_win_prob_col,
-                               cons.away_win_prob_col
-                               ]])
+                            cons.home_win_prob_col,
+                            cons.away_win_prob_col
+                            ]])
 
     # fix for bug where prediction is split exactly 50/50
     if not data_df.loc[(data_df[cons.home_win_prob_col]==0.5) & (data_df[cons.away_win_prob_col]==0.5)].empty:
         data_df.loc[(data_df[cons.home_win_prob_col]==0.5) & (data_df[cons.away_win_prob_col]==0.5),
                     [cons.home_team_win_col, cons.home_win_prob_col, cons.away_win_prob_col]] = [1, np.float64(0.5000001), np.float64(0.499999)]
-
+    
     return data_df, model
 
 
