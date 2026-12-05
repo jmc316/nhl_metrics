@@ -1,5 +1,3 @@
-"""Builds player-based features (lineup strength) for the model dataset."""
-
 import json
 
 import numpy as np
@@ -7,12 +5,26 @@ import pandas as pd
 import constants as cons
 import utils.player_feat_utils as pl_ut
 
-from schedule import load_sched_df_features
 from utils.file_utils import csvSave
+from schedule import load_sched_df_features
 
 
-def player_features_update(data_df_in=pd.DataFrame, verbose=False, player_value_formula=None):
-    """Add all player features to data_df_in (or a freshly loaded feature set if empty)."""
+def player_features_update(data_df_in=None, verbose=False, player_value_formula=None):
+    '''
+    Add all player features to data_df_in (or a freshly loaded feature set if empty).
+
+    Parameters:
+    data_df_in (pd.DataFrame, optional): Input data frame containing game data. Defaults to an empty DataFrame.
+    verbose (bool, optional): Whether to print verbose output. Defaults to False.
+    player_value_formula (str, optional): Formula to compute player value. Defaults to None.
+
+    Returns:
+    pd.DataFrame: Updated data frame with player features added.
+    list: List of player features added.
+    '''
+
+    if data_df_in is None:
+        data_df_in = pd.DataFrame()
 
     if data_df_in.empty:
         data_df = load_sched_df_features(feat_set_label='player')
@@ -23,10 +35,10 @@ def player_features_update(data_df_in=pd.DataFrame, verbose=False, player_value_
     player_features = ['lineup_strength']
 
     # features to add in the future
-    future_features = []
+    # future_features = []
 
     # windows to perform rolling calculations over for certain features
-    windows = [4, 7]
+    # windows = [4, 7]
 
     player_df = pl_ut.load_player_df()
 
@@ -52,21 +64,17 @@ def player_features_update(data_df_in=pd.DataFrame, verbose=False, player_value_
     return data_df, player_features
 
 
-def compute_player_asof_value(values_df, playerid, decay_rate=0.7):
-    """Exponentially-weighted average of a player's `value`/`value_per60` across prior seasons."""
-
-    if values_df.empty:
-        return pl_ut.DEFAULT_VALUE_PER60, pl_ut.DEFAULT_VALUE
-
-    weights = [decay_rate ** i for i in range(len(values_df))]
-    value_per60 = np.average(values_df['value_per60'], weights=weights)
-    value = np.average(values_df['value'], weights=weights)
-
-    return value_per60, value
-
-
 def lineup_strength(data_df, player_df):
-    """Add each matchup's home/away lineup strength as the sum of each player's as-of value."""
+    '''
+    Add each matchup's home/away lineup strength as the sum of each player's as-of value.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    player_df (pd.DataFrame): Data frame containing per-game player stats.
+
+    Returns:
+    pd.DataFrame: Updated data frame with home/away lineup strength columns added.
+    '''
 
     # Precompute each player's prior-season values once so every matchup can be scored with a
     # direct lookup instead of re-filtering the full player history for each lineup member.
@@ -82,6 +90,7 @@ def lineup_strength(data_df, player_df):
     asof_cache = {}
 
     def get_asof_value(player_id, season_label):
+
         # cache repeated (player, season) lookups since the same lineup often recurs across games
         cache_key = (player_id, season_label)
         if cache_key in asof_cache:

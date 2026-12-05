@@ -7,6 +7,7 @@ from utils.file_utils import csvSave
 from geopy.geocoders import Nominatim
 from geopy.extra.rate_limiter import RateLimiter
 
+
 def geolocate_venues(feature_df, venue_col):
 
     geolocator = Nominatim(user_agent='nhl_metrics_app', timeout=10) 

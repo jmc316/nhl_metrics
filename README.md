@@ -96,6 +96,17 @@ Then follow terminal prompts:
   - Update Predictions (to-date or historical as-of date)
   - Playoff Spot Probability (simulation count n)
 
+### MLflow Dashboard
+
+From the project root, start the dashboard in a separate terminal:
+
+```powershell
+python -m mlflow ui --backend-store-uri sqlite:///mlflow.db
+```
+
+Keep that terminal open and visit <http://127.0.0.1:5000>. Training can write
+to the SQLite database even when the dashboard is off.
+
 ## Automatic Odds Updates (Free)
 
 The schedule update also refreshes upcoming NHL moneylines from
@@ -189,7 +200,8 @@ Generated files are saved under dated folders in output/season_predictions/{date
 
 - main.py: terminal entry point
 - predict.py: direct prediction pipeline execution
-- playoffs.py and playoff_probability.py: postseason simulation logic
+- postseason/: playoff series and bracket simulation logic (playoffs.py, playoff_matchup.py)
+- comp_vision/: OpenCV image rendering (final standings, playoff tree, playoff probability)
 - features/features.py: feature engineering orchestration (see also features/feat_*.py)
 - utils/skl_utils.py: model training, inference, and SHAP explanation
 - nhl_client.py: NHL API access

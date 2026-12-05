@@ -25,8 +25,16 @@ DEFAULT_PLAYER_VALUE_FORMULA = {
 
 
 def resolve_player_value_formula(formula=None):
-    """Merge a user-supplied player value formula (full or partial) over the default weights."""
+    '''
+    Merge a user-supplied player value formula (full or partial) over the default weights.
 
+    Parameters:
+    formula (dict, optional): User-supplied formula to override default weights.
+
+    Returns:
+    dict: Resolved player value formula with user-supplied values merged over defaults.
+    '''
+    
     resolved = {
         'skater': dict(DEFAULT_PLAYER_VALUE_FORMULA['skater']),
         'goalie': dict(DEFAULT_PLAYER_VALUE_FORMULA['goalie']),
@@ -52,8 +60,13 @@ def resolve_player_value_formula(formula=None):
 
 
 def load_player_df():
-    """Load the per-season player stats dataframe used as the source for all player features."""
+    '''
+    Load the per-season player stats dataframe used as the source for all player features.
 
+    Returns:
+    pd.DataFrame: Data frame containing player stats for each season.
+    '''
+    
     # load the saved player features dataframe
     player_df = csvLoad(cons.player_features_folder, cons.player_data_filename)
     player_df[cons.season_name_col] = player_df[cons.season_name_col].astype('string')
@@ -62,7 +75,16 @@ def load_player_df():
 
 
 def compute_player_value(player_df, formula=None):
-    """Aggregate each player's per-season stats and score them into a single `value`/`value_per60`."""
+    '''
+    Aggregate each player's per-season stats and score them into a single `value`/`value_per60`.
+
+    Parameters:
+    player_df (pd.DataFrame): Data frame containing per-season player stats.
+    formula (dict, optional): User-supplied formula to override default weights.
+
+    Returns:
+    pd.DataFrame: Updated data frame with computed player values.
+    '''
 
     formula_cfg = resolve_player_value_formula(formula)
 

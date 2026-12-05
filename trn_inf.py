@@ -1,21 +1,24 @@
 import mlflow
 
-import playoffs
-
 import pandas as pd
 import constants as cons
 import utils.nhl_utils as nhlu
 import utils.skl_utils as sklu
 
 from datetime import datetime as dt
-from utils.file_utils import csvLoad
-from analyze import prediction_analysis
+from postseason import playoffs
 from pred_returns import daily_probability, new_pred_disp
 from features.features import feature_data_load
 from predict import predict_season, playoff_spot_predictions
 
 
 def get_asofdate():
+    '''
+    Prompts the user to select a date for running the simulations.
+
+    Returns:
+    today_dt (str): The selected date in 'YYYY-MM-DD' format.
+    '''
 
     # get user input for date
     print('Select a date to run the simulations from:')
@@ -26,6 +29,12 @@ def get_asofdate():
 
 
 def todate_predict():
+    '''
+    Runs the prediction pipeline for the current date.
+
+    Returns:
+    None
+    '''
 
     today_dt = dt.now().date().strftime(cons.date_format_yyyy_mm_dd)
 
@@ -55,6 +64,15 @@ def todate_predict():
 
 
 def historic_predict(today_dt=None):
+    '''
+    Runs the historic prediction pipeline for the given date.
+
+    Parameters:
+    today_dt (str, optional): The date for which to run the predictions in 'YYYY-MM-DD' format. Defaults to None, which uses the current date.
+
+    Returns:
+    None
+    '''
 
     if today_dt is None:
         today_dt = get_asofdate()
@@ -83,6 +101,16 @@ def historic_predict(today_dt=None):
 
 
 def mlflow_inf_metric_log(playoff_df, model):
+    '''
+    Logs inference metrics to MLflow for the given playoff predictions and model.
+
+    Parameters:
+    playoff_df (pd.DataFrame): The DataFrame containing playoff predictions.
+    model (sklearn.base.BaseEstimator): The trained model used for predictions.
+
+    Returns:
+    None
+    '''
 
     data_df_fut = playoff_df[playoff_df[cons.last_period_col].isna()]
     mlflow.log_metric("mean_home_win_prob", data_df_fut[cons.home_win_prob_col].mean())
@@ -109,6 +137,12 @@ def mlflow_inf_metric_log(playoff_df, model):
 
 
 def historic_range_predict():
+    '''
+    Runs the historic prediction pipeline for a range of dates from the start date to the selected end date.
+
+    Returns:
+    None
+    '''
 
     start_dt = get_asofdate()
 
@@ -121,6 +155,12 @@ def historic_range_predict():
 
 
 def todate_playoff_spot_predict():
+    '''
+    Runs the playoff spot prediction pipeline for the current date.
+
+    Returns:
+    None
+    '''
 
     today_dt = dt.now().date().strftime(cons.date_format_yyyy_mm_dd)
 
@@ -133,6 +173,12 @@ def todate_playoff_spot_predict():
 
 
 def historic_playoff_spot_predict():
+    '''
+    Runs the historic playoff spot prediction pipeline for the current date.
+
+    Returns:
+    None
+    '''
 
     today_dt = get_asofdate()
 
@@ -145,6 +191,12 @@ def historic_playoff_spot_predict():
 
 
 def run_inference():
+    '''
+    Runs the inference pipeline based on user selection.
+
+    Returns:
+    None
+    '''
 
     print('1. Update to-date Predictions')
     print('2. Update historic Predictions')
@@ -162,6 +214,12 @@ def run_inference():
 
 
 def update_playoff_spot_probabilities():
+    '''
+    Updates the playoff spot probabilities based on user selection.
+
+    Returns:
+    None
+    '''
 
     print('1. Update to-date Playoff Spot Probabilities')
     print('2. Update historic Playoff Spot Probabilities')
@@ -174,19 +232,14 @@ def update_playoff_spot_probabilities():
         case '2': # 'Update historic Playoff Spot Probabilities'
             historic_playoff_spot_predict()
 
-
-# def model_accuracy():
-
-#     today_dt = dt.now().date().strftime(cons.date_format_yyyy_mm_dd)
-
-#     since_dt = get_asofdate().strftime(cons.date_format_yyyy_mm_dd)
-
-#     season_prediction_df = csvLoad(cons.season_pred_folder.format(date=today_dt), cons.season_pred_filename.format(date=today_dt))
-
-#     prediction_analysis(season_prediction_df, since_dt, today_dt)
-
-
 def train_model():
+    '''
+    Trains the model using the available feature data and saves the trained model to a file.
+
+    Returns:
+    None
+    '''
+    
     print('Training model...')
 
     # load all of the feature data with all actuals

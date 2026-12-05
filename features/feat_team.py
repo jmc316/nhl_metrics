@@ -1,5 +1,3 @@
-"""Builds team-based features (points %, goal diff, corsi/fenwick, special teams, Elo) for the model dataset."""
-
 import bisect
 
 import numpy as np
@@ -10,8 +8,20 @@ from utils.file_utils import csvSave
 from schedule import load_sched_df_features
 
 
-def team_features_update(data_df_in=pd.DataFrame, verbose=False):
-    """Add all team features to data_df_in (or a freshly loaded feature set if empty)."""
+def team_features_update(data_df_in=None, verbose=False):
+    '''
+    Add all team features to data_df_in (or a freshly loaded feature set if empty).
+
+    Parameters:
+    data_df_in (pd.DataFrame, optional): Input data frame containing game data. Defaults to an empty DataFrame.
+    verbose (bool, optional): Whether to print verbose output. Defaults to False.
+
+    Returns:
+    pd.DataFrame: Updated data frame with team features added.
+    '''
+
+    if data_df_in is None:
+        data_df_in = pd.DataFrame()
 
     if data_df_in.empty:
         data_df = load_sched_df_features(feat_set_label='team')
@@ -21,10 +31,10 @@ def team_features_update(data_df_in=pd.DataFrame, verbose=False):
     # add team-based features
     team_features = [cons.point_per_n_col, cons.goal_diff_n_col, cons.corsi_per_n_col, cons.elo_rat_col,
                      cons.pp_per_n_col, cons.pk_per_n_col, cons.fenwick_per_n_col]
-    skipped_features = []
+    # skipped_features = []
 
     # features to add in the future
-    future_features = ['ex_gf_per', 'ex_ga_per', 'shot_per']
+    # future_features = ['ex_gf_per', 'ex_ga_per', 'shot_per']
 
     for feature in team_features:
 
@@ -150,20 +160,27 @@ def team_features_update(data_df_in=pd.DataFrame, verbose=False):
     return data_df, team_features
 
 
-def load_team_df():
-
-    pass
-
-
 def points_percentage_feature_add(feature_df, debug, backfill, team_col, n=None):
-    """Add a team's points percentage (2 pts/win, 1 pt/OTL) over its prior N games, or the season if n is None."""
+    '''
+    Calculate a team's points percentage (2 points for a win, 1 point for an OTL) over its prior N games, or the entire season if n is None.
+
+    Parameters:
+    feature_df (pd.DataFrame): Input data frame containing game data.
+    debug (bool): If True, print debug information.
+    backfill (bool): If True, backfill missing values.
+    team_col (str): Column name for the team.
+    n (int, optional): Number of prior games to consider. Defaults to None (entire season).
+
+    Returns:
+    pd.DataFrame: Updated data frame with the points percentage feature added.
+    '''
 
     # assign n to a large number to capture all games in the current season for the specified team
     if not n:
         n = cons.max_single_season_games
-        n_str = 'season'
-    else:
-        n_str = 'previous ' + str(n) + ' games'
+        # n_str = 'season'
+    # else:
+    #     n_str = 'previous ' + str(n) + ' games'
 
     # calculate the number of wins for the home team in all matchups
     # if debug: print(f'\t\t... [sub_feature_creation] {team_col[:4]} team {n_str} win total ...')
@@ -191,8 +208,20 @@ def points_percentage_feature_add(feature_df, debug, backfill, team_col, n=None)
 
 
 def prevN_result(data_df, backfill, target_col, team_col, n):
-    """Count a team's wins/losses/OTLs (per target_col) over its prior N games in the same season."""
+    '''
+    Count a team's wins, losses, or OTLs (per target_col) over its prior N games in the same season.
 
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    backfill (bool): If True, backfill missing values.
+    target_col (str): Column name for the target result (Wins, Losses, OTLs).
+    team_col (str): Column name for the team.
+    n (int): Number of prior games to consider.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the target result feature added.
+    '''
+    
     # create dataframe to loop through
     if backfill:
         data_df_target = data_df.copy()
@@ -290,7 +319,20 @@ def prevN_result(data_df, backfill, target_col, team_col, n):
 
 
 def prevN_gpg(data_df, backfill, target_col, team_col, n, for_against):
-    """Sum a team's goals for/against (per for_against) over its prior N games in the same season."""
+    '''
+    Sum a team's goals for or against (per for_against) over its prior N games in the same season.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    backfill (bool): If True, backfill missing values.
+    target_col (str): Column name for the target result (goals for/against).
+    team_col (str): Column name for the team.
+    n (int): Number of prior games to consider.
+    for_against (str): Either 'for' or 'against' to indicate which goals to sum.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the target result feature added.
+    '''
 
     if for_against == 'for':
         score_col = cons.home_team_score_col if team_col == cons.home_team_name_col else cons.away_team_score_col
@@ -379,7 +421,19 @@ def prevN_gpg(data_df, backfill, target_col, team_col, n, for_against):
 
 
 def prevN_corsi(data_df, backfill, target_col, team_col, n):
-    """Average a team's corsi percentage (shot attempt share) over its prior N games in the same season."""
+    '''
+    Average a team's Corsi percentage (shot attempt share) over its prior N games in the same season.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    backfill (bool): If True, backfill missing values.
+    target_col (str): Column name for the target result (Corsi percentage).
+    team_col (str): Column name for the team.
+    n (int): Number of prior games to consider.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the Corsi percentage feature added.
+    '''
 
     # create dataframe to loop through
     if backfill:
@@ -472,7 +526,19 @@ def prevN_corsi(data_df, backfill, target_col, team_col, n):
 
 
 def prevN_fenwick(data_df, target_col, backfill, team_col, n, data_df_target=None):
-    """Average a team's fenwick percentage (unblocked shot attempt share) over its prior N games in the same season."""
+    '''
+    Average a team's Fenwick percentage (unblocked shot attempt share) over its prior N games in the same season.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    backfill (bool): If True, backfill missing values.
+    target_col (str): Column name for the target result (Fenwick percentage).
+    team_col (str): Column name for the team.
+    n (int): Number of prior games to consider.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the Fenwick percentage feature added.
+    '''
 
     # create dataframe to loop through
     if backfill:
@@ -563,10 +629,20 @@ def prevN_fenwick(data_df, target_col, backfill, team_col, n, data_df_target=Non
 
 
 def compute_elo_ratings(data_df, k=6, home_advantage=25, season_regress_factor=0.75, starting_elo=1500):
-    """
+    '''
     Adds home/away/relative pre-game Elo rating columns, updating each team's rating chronologically
     after every completed game (with a partial regression to the mean at the start of each new season).
-    """
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    k (float): Elo update factor.
+    home_advantage (float): Home ice advantage in Elo points.
+    season_regress_factor (float): Regression factor toward the mean at the start of each season.
+    starting_elo (float): Initial Elo rating for all teams.
+
+    Returns:
+    pd.DataFrame: Updated data frame with pre-game Elo rating features added.
+    '''
 
     data_df = data_df.sort_values(cons.starttime_est_col).reset_index(drop=True)
     
@@ -578,7 +654,7 @@ def compute_elo_ratings(data_df, k=6, home_advantage=25, season_regress_factor=0
     home_elo_pre = []
     away_elo_pre = []
     
-    for idx, row in data_df.iterrows():
+    for _, row in data_df.iterrows():
 
         season = row[cons.season_name_col]
         home_team = row[cons.home_team_name_col]
@@ -629,7 +705,17 @@ def compute_elo_ratings(data_df, k=6, home_advantage=25, season_regress_factor=0
 
 
 def add_ppper(data_df, team_col, n):
-    """Add a team's power play conversion percentage over its prior N games in the same season."""
+    '''
+    Add a team's power play conversion percentage over its prior N games in the same season.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    team_col (str): Column name for the team.
+    n (int): Number of prior games to consider.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the power play percentage feature added.
+    '''
 
     target_col = cons.pp_per_n_col.format(pre=team_col[:4], n=n)
 
@@ -712,7 +798,17 @@ def add_ppper(data_df, team_col, n):
 
 
 def add_pkper(data_df, team_col, n):
-    """Add a team's penalty kill percentage over its prior N games in the same season."""
+    '''
+    Add a team's penalty kill percentage over its prior N games in the same season.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    team_col (str): Column name for the team.
+    n (int): Number of prior games to consider.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the penalty kill percentage feature added.
+    '''
 
     target_col = cons.pk_per_n_col.format(pre=team_col[:4], n=n)
 

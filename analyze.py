@@ -10,6 +10,17 @@ from features.features import clean_feature_df
 
 
 def prediction_analysis(actuals_df, date_since, date_until):
+    '''
+    Analyze the accuracy of game outcome predictions within a specified date range.
+
+    Parameters:
+    actuals_df (pd.DataFrame): Data frame containing actual game results.
+    date_since (str): Start date for the analysis (inclusive).
+    date_until (str): End date for the analysis (exclusive).
+
+    Returns:
+    pd.DataFrame: Data frame containing comparison of predicted and actual outcomes, including correctness of predictions.
+    '''
 
     predict_df = pd.DataFrame()
 

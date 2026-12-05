@@ -1,8 +1,8 @@
 import time
 import json
+import requests
 
 import pandas as pd
-import requests
 import constants as cons
 import utils.player_feat_utils as pl_ut
 
@@ -17,6 +17,18 @@ REQUEST_TIMEOUT_SECS = 10
 
 
 def get_sched_data(week, dow, is_historical):
+    '''
+    Fetches the NHL schedule data for a given week and day of the week.
+
+    Parameters:
+    week (datetime): The week for which to fetch the schedule.
+    dow (int): The day of the week (0 = Monday, 6 = Sunday).
+    is_historical (bool): Whether to fetch historical data or not.
+
+    Returns:
+    pd.DataFrame: A DataFrame containing the schedule data for the specified week and day.
+    '''
+
     while True:
         try:
             # fetch the schedule data for this week and day of week from the NHL API
@@ -94,25 +106,21 @@ def get_sched_data(week, dow, is_historical):
             if team_dfs:
                 weekly_sched = pd.merge(weekly_sched, pd.concat(team_dfs, ignore_index=True), how='left', on=cons.game_id_col)
 
-        if not is_historical:
-            for gameId in weekly_sched[cons.game_id_col]:
-
-                # fill in any known starting goalies for future games
-                weekly_sched = fill_known_starting_goalies(weekly_sched, gameId)
-
-
         return weekly_sched
 
 
-def fill_known_starting_goalies(weekly_sched, gameId):
-
-    # implement this in future when data becomes available
-    pass
-
-    return weekly_sched
-
-
 def get_team_goalies(sched_df, player_df, team_name):
+    '''
+    Retrieves the list of goalies for a given team and season, along with their associated values from the player DataFrame.
+
+    Parameters:
+    sched_df (pd.DataFrame): The schedule DataFrame containing game information.
+    player_df (pd.DataFrame): The player DataFrame containing player values.
+    team_name (str): The name of the team for which to retrieve goalies.
+
+    Returns:
+    dict: A dictionary containing goalie IDs as keys and their names and values as nested dictionaries.
+    '''
 
     goalies_list = []
     team_abbv = cons.team_name_addrev_map[team_name]
@@ -159,8 +167,6 @@ def get_team_goalies(sched_df, player_df, team_name):
         team_starts = pd.concat([home_starts, away_starts]).sort_values(by=cons.starttime_est_col, ascending=False)[['goalie_name', 'goalie_id']].drop_duplicates()
     prior_start_goalies = {int(row['goalie_id']): row['goalie_name'] for _, row in team_starts.head(2).iterrows()}
 
-    pass
-
     # loop through the prior starting goalies
     for goalie_id in prior_start_goalies.keys():
         if goalie_id in team_roster_goalies:
@@ -186,6 +192,16 @@ def get_team_goalies(sched_df, player_df, team_name):
 
 
 def get_team_data(gameId, pbp_data=None):
+    '''
+    Retrieves team data for a given game, including shots on goal, missed shots, blocked shots, penalties, and power play goals.
+
+    Parameters:
+    gameId (str): The ID of the game for which to retrieve team data.
+    pbp_data (dict, optional): The play-by-play data for the game. If not provided, it will be fetched from the NHL client.
+
+    Returns:
+    dict: A dictionary containing team data for the specified game.
+    '''
 
     if pbp_data is None:
         pbp_data = nhl_client.game_center.play_by_play(gameId)
@@ -258,11 +274,20 @@ def get_team_data(gameId, pbp_data=None):
 
 
 def get_goalie_data(gameId):
+    '''
+    Retrieves goalie data for a given game, including time on ice, shots against, saves, goals against, and decisions.
+
+    Parameters:
+    gameId (str): The ID of the game for which to retrieve goalie data.
+
+    Returns:
+    pd.DataFrame: A DataFrame containing goalie data for the specified game.
+    '''
 
     url = f"https://api-web.nhle.com/v1/gamecenter/{gameId}/boxscore"
     try:
         boxscore_data = http_session.get(url, timeout=REQUEST_TIMEOUT_SECS).json()
-    except:
+    except (requests.exceptions.RequestException, ValueError):
         print(f"Failed to fetch data for game {gameId}. Skipping...")
         return None
 
@@ -300,6 +325,16 @@ def get_goalie_data(gameId):
 
 
 def get_game_lineups(gameId, pbp_data=None):
+    '''
+    Retrieves the lineups for the home and away teams for a given game.
+
+    Parameters:
+    gameId (str): The ID of the game for which to retrieve lineups.
+    pbp_data (dict, optional): The play-by-play data for the game. If not provided, it will be fetched from the NHL client.
+
+    Returns:
+    tuple: A tuple containing two lists - the sorted home team roster and the sorted away team roster.
+    '''
 
     if pbp_data == None:
         pbp_data = nhl_client.game_center.play_by_play(gameId)
@@ -315,6 +350,18 @@ def get_game_lineups(gameId, pbp_data=None):
 
 
 def get_offseason_lineups(player_df, cur_season, sched_df_cur, term_out=True):
+    '''
+    Generates the offseason lineups for each team based on the player values from the player DataFrame.
+
+    Parameters:
+    player_df (pd.DataFrame): The player DataFrame containing player values.
+    cur_season (str): The current season for which to generate lineups.
+    sched_df_cur (pd.DataFrame): The schedule DataFrame for the current season.
+    term_out (bool, optional): Whether to print progress messages. Defaults to True.
+
+    Returns:
+    dict: A dictionary containing the top 12 forwards, 6 defensemen, and 2 goalies for each team.
+    '''
 
     # get the current lineup availability for each team
     team_lineups = {}
@@ -354,6 +401,18 @@ def get_offseason_lineups(player_df, cur_season, sched_df_cur, term_out=True):
 
 
 def fill_future_lineup(sched_df, player_df, season_type, term_out=True):
+    '''
+    Fills in the future lineup data for each game in the schedule DataFrame based on the current best roster or previous lineups.
+
+    Parameters:
+    sched_df (pd.DataFrame): The schedule DataFrame containing game information.
+    player_df (pd.DataFrame): The player DataFrame containing player values.
+    season_type (int): The type of season (e.g., regular season, playoffs).
+    term_out (bool, optional): Whether to print progress messages. Defaults to True.
+
+    Returns:
+    pd.DataFrame: The updated schedule DataFrame with future lineups filled in.
+    '''
 
     # the dataframe for the current season
     sched_df_cur = sched_df.loc[(sched_df[cons.season_name_col] == sched_df[cons.season_name_col].max())]
@@ -413,8 +472,14 @@ def fill_future_lineup(sched_df, player_df, season_type, term_out=True):
     return sched_df
 
 
-
 def get_nhl_team_standings():
+    '''
+    Retrieves the current NHL team standings.
+
+    Returns:
+    pd.DataFrame: A DataFrame containing the current NHL team standings.
+    '''
+
     print('Fetching live NHL team standings...')
     while True:
         try:
@@ -427,18 +492,3 @@ def get_nhl_team_standings():
 
         finally:
             return data_df
-        
-
-# def get_team_stats():
-#     print('Fetching live NHL team stats...')
-#     while True:
-#         try:
-#             # Fetch the team stats
-#             data_df = pd.DataFrame(nhl_client.teams.teams())
-#         except Exception as ex:
-#             # re-try this week's schedule if there was a timeout error
-#             print(f'\t\t... {ex} ...')
-#             time.sleep(cons.api_timeout_wait_time)
-
-#         finally:
-#             return data_df

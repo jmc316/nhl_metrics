@@ -1,5 +1,3 @@
-"""Trains, runs inference with, and explains the scikit-learn RandomForest win-probability model."""
-
 import os
 import shap
 import mlflow
@@ -15,10 +13,9 @@ import matplotlib.pyplot as plt
 from mlflow import MlflowClient
 from datetime import datetime as dt
 from mlflow.models import infer_signature
+from sklearn.preprocessing import LabelEncoder
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.inspection import permutation_importance
-from utils.file_utils import pklLoad, pklSave, txtSave
-from sklearn.preprocessing import LabelEncoder
 from sklearn.metrics import accuracy_score, roc_auc_score, log_loss, brier_score_loss
 
 # avoid garbage collection
@@ -36,7 +33,16 @@ mlflow.set_experiment("nhl_metrics")
 
 
 def preprocess_feature_data(data_df_in):
-    """Select and encode the feature columns used by the model, returning (encoded_df, feature_list)."""
+    '''
+    Select and encode the feature columns used by the model, returning (encoded_df, feature_list).
+
+    Parameters:
+    data_df_in (pd.DataFrame): Input data frame containing raw feature data.
+
+    Returns:
+    tuple: (encoded_df, feature_list) where encoded_df is the data frame with encoded features,
+           and feature_list is the list of feature column names used by the model.
+    '''
 
     data_df = data_df_in.copy()
 
@@ -81,11 +87,17 @@ def preprocess_feature_data(data_df_in):
 
 
 def model_train(data_df, feature_list, save_model=True):
-    """
-    Walk-forward train/validate the model season-by-season (when save_model=True, printing accuracy/AUC/
-    log loss/Brier score, permutation importance, and feature correlations), then fit and return a final
-    model on all completed games.
-    """
+    '''
+    Train and validate the scikit-learn model using a walk-forward approach season-by-season.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    feature_list (list): List of feature column names to use for training.
+    save_model (bool, optional): Whether to save the trained model using mlflow. Defaults to True.
+
+    Returns:
+    model: The final trained model on all completed games.
+    '''
 
     act_thrudate = str(data_df.loc[data_df[cons.last_period_col].notna(), cons.starttime_est_col].dt.date.max()).replace('-', '')
 
@@ -251,7 +263,19 @@ def model_train(data_df, feature_list, save_model=True):
 
 
 def model_inference(data_df, feature_list, today_dt, rnd_prob=False, model=None):
-    """Predict outcomes/win probabilities for all not-yet-played games and merge them back into data_df."""
+    '''
+    Predict outcomes and win probabilities for all not-yet-played games and merge them back into data_df.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    feature_list (list): List of feature column names to use for prediction.
+    today_dt (str): Current date for saving feature files.
+    rnd_prob (bool, optional): Whether to introduce randomness in predicted probabilities. Defaults to False.
+    model (optional): Pre-trained model to use for inference. If None, the model is loaded from mlflow.
+
+    Returns:
+    pd.DataFrame: Updated data frame with predicted outcomes and win probabilities.
+    '''
 
     # if the model is not passed in, load it from the pkl file
     if not model:
@@ -299,7 +323,8 @@ def model_inference(data_df, feature_list, today_dt, rnd_prob=False, model=None)
 
 
 def init_model(random_state_in=None):
-    """Construct the RandomForestClassifier with this project's tuned hyperparameters.
+    '''
+    Construct the RandomForestClassifier with this project's tuned hyperparameters.
 
     SciKit Learn RandomForestRegressor parameters:
     - n_estimators:  The number of trees in the forest (default is 100)
@@ -320,7 +345,7 @@ def init_model(random_state_in=None):
     - ccp_alpha:  Complexity parameter used for Minimal Cost-Complexity Pruning. The subtree with the largest cost complexity that is smaller than ccp_alpha will be chosen. (default is 0.0)
     - max_samples:  If bootstrap is True, the number of samples to draw from X to train each base estimator (default is None, which means draw X.shape[0] samples)
     - monotonic_cst:  Monotonic constraints (default is None)
-    """
+    '''
 
     model = RandomForestClassifier(
         n_estimators=300,
@@ -336,7 +361,21 @@ def init_model(random_state_in=None):
 
 
 def explain_predictions(pred_data_x, model, home_team, away_team, game_date, today_dt, explainer=None):
-    """Generate and save a SHAP waterfall plot explaining a single game's home-win prediction."""
+    '''
+    Generate and save a SHAP waterfall plot explaining a single game's home-win prediction.
+
+    Parameters:
+    pred_data_x (pd.DataFrame): Feature data for the game to explain.
+    model: Trained scikit-learn model used for prediction.
+    home_team (str): Name of the home team.
+    away_team (str): Name of the away team.
+    game_date (str): Date of the game.
+    today_dt (str): Current date for saving the plot.
+    explainer (optional): Pre-built SHAP explainer. If None, a new explainer is created.
+
+    Returns:
+    None
+    '''
 
     # allow the caller to build and reuse a single explainer across many predictions
     if explainer is None:
@@ -363,5 +402,3 @@ def explain_predictions(pred_data_x, model, home_team, away_team, game_date, tod
         print(f"Error saving SHAP plot: {e}")
     finally:
         plt.close()
-
-    pass

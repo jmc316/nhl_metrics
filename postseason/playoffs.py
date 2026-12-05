@@ -6,13 +6,28 @@ import features.features as ft
 import features.feat_schedule as ft_sched
 
 from utils.file_utils import csvSave
-from playoff_matchup import PlayoffMatchup
-from playoff_tree import display_playoff_tree
-from datetime import datetime as dt, timedelta
 from schedule import fill_fut_sched_data
+from postseason.playoff_matchup import PlayoffMatchup
+from datetime import datetime as dt, timedelta
+from comp_vision.playoff_tree import display_playoff_tree
 
 
 def playoff_tree_predictions(regular_season_df, season_results_df, today_dt, term_out=True, to_csv=True, display_image=True, rnd_prob=False):
+    '''
+    Predicts the outcomes of the playoff tree based on regular season and season results data.
+
+    Parameters:
+    regular_season_df (pd.DataFrame): The DataFrame containing regular season game data.
+    season_results_df (pd.DataFrame): The DataFrame containing season results data.
+    today_dt (datetime): The current date for making predictions.
+    term_out (bool): Whether to terminate output after predictions (default: True).
+    to_csv (bool): Whether to save the predictions to a CSV file (default: True).
+    display_image (bool): Whether to display the playoff tree image (default: True).
+    rnd_prob (bool): Whether to include round probabilities in the predictions (default: False).
+
+    Returns:
+    dict: A dictionary containing playoff matchups and their predicted outcomes.
+    '''
 
     print('Predicting playoff tree...')
 
@@ -306,6 +321,17 @@ def playoff_tree_predictions(regular_season_df, season_results_df, today_dt, ter
 
 
 def generate_playoff_matchups(data_df, round_num, prev_round_matchups=None):
+    '''
+    Generates the playoff matchups for a given round based on the provided data.
+
+    Parameters:
+    data_df (pd.DataFrame): The DataFrame containing team and playoff seed information.
+    round_num (int): The current playoff round number.
+    prev_round_matchups (dict, optional): The matchups from the previous round (default: None).
+
+    Returns:
+    dict: A dictionary containing the playoff matchups for the current round.
+    '''
 
     matchups_dict = {}
 
@@ -397,6 +423,16 @@ def generate_playoff_matchups(data_df, round_num, prev_round_matchups=None):
 
 
 def playoff_matchups_234(round_id, prev_round_matchups):
+    '''
+    Generates the playoff matchups for rounds 2, 3, and 4 based on the winners from the previous round.
+
+    Parameters:
+    round_id (int): The current playoff round number.
+    prev_round_matchups (dict): The matchups from the previous round.
+
+    Returns:
+    dict: A dictionary containing the playoff matchups for the current round.
+    '''
 
     # find all series winners from the previous round
     series_winners_list = [[
@@ -433,6 +469,19 @@ def playoff_matchups_234(round_id, prev_round_matchups):
 
 
 def create_playoff_round_schedule(all_matchups, venue_map_df, feature_df, playoff_df, already_scheduled_games_df=None):
+    '''
+    Creates the playoff round schedule based on the provided matchups and venue information.
+
+    Parameters:
+    all_matchups (dict): A dictionary containing all playoff matchups for the current round.
+    venue_map_df (pd.DataFrame): A DataFrame mapping venues to their respective details.
+    feature_df (pd.DataFrame): A DataFrame containing game feature information.
+    playoff_df (pd.DataFrame): A DataFrame containing existing playoff schedule information.
+    already_scheduled_games_df (pd.DataFrame, optional): A DataFrame containing already scheduled games (default: None).
+
+    Returns:
+    None
+    '''
 
     # if the playoff dataframe is empty, take the round start date from the regular season
     if playoff_df.empty:
@@ -534,6 +583,15 @@ def create_playoff_round_schedule(all_matchups, venue_map_df, feature_df, playof
 
 
 def venue_map_load(regular_season_df):
+    '''
+    Loads the venue map for the current season based on the regular season data.
+
+    Parameters:
+    regular_season_df (pd.DataFrame): The DataFrame containing regular season game data.
+
+    Returns:
+    pd.DataFrame: A DataFrame containing venues that have been used more than 20 times in the current season.
+    '''
 
     # get a dataframe containing venues that have been used more than 20 times in this season (all regular venues)
     venue_map_df = pd.DataFrame(regular_season_df.loc[
@@ -547,6 +605,18 @@ def venue_map_load(regular_season_df):
 
 
 def series_final_check(playoff_df, playoff_df_filt, all_matchups, game_dt):
+    '''
+    Checks if any playoff series have been concluded based on the latest game results.
+
+    Parameters:
+    playoff_df (pd.DataFrame): The DataFrame containing all playoff games.
+    playoff_df_filt (pd.DataFrame): The filtered DataFrame containing recent playoff games.
+    all_matchups (dict): A dictionary containing all playoff matchups.
+    game_dt (datetime): The date of the current game.
+
+    Returns:
+    None
+    '''
 
     # check if there were any games played where a series could have been won
     series_win_check_df = playoff_df_filt.loc[(playoff_df_filt[cons.starttime_est_col].dt.date==max(playoff_df_filt[cons.starttime_est_col].dt.date)) &
@@ -598,6 +668,18 @@ def series_final_check(playoff_df, playoff_df_filt, all_matchups, game_dt):
 
 
 def ensure_seven_games_scheduled(feature_df, playoff_round_matchups, season_name, today_dt):
+    '''
+    Ensures that each playoff series has seven games scheduled by adding additional games if necessary.
+
+    Parameters:
+    feature_df (pd.DataFrame): The DataFrame containing all game features.
+    playoff_round_matchups (list): A list of tuples representing the matchups for the current playoff round.
+    season_name (str): The name of the current season.
+    today_dt (datetime): The current date.
+
+    Returns:
+    pd.DataFrame: The updated DataFrame with seven games scheduled for each playoff series.
+    '''
 
     venue_map_df = venue_map_load(feature_df)
 

@@ -1,19 +1,22 @@
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import roc_auc_score, accuracy_score
+import os
 import json
 import numpy as np
 import pandas as pd
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import roc_auc_score, accuracy_score
 
 from features.features import feature_data_load
 import utils.skl_utils as sklu
 
+RESULTS_DIR = os.path.dirname(os.path.abspath(__file__))
+
 def depth_and_leaf_hyperparameter_tuning(processed_df, feature_list, seasons, target_col):
     
     # Stage 1: coarse sweep on the two most impactful params
-    param_grid = {
-        'max_depth': [5, 10, 15, 20, None],
-        'min_samples_leaf': [1, 5, 10, 20, 40],
-    }
+    # param_grid = {
+    #     'max_depth': [5, 10, 15, 20, None],
+    #     'min_samples_leaf': [1, 5, 10, 20, 40],
+    # }
 
     # initial testing values for hyperparameter tuning
     max_depth_values = [5, 8, 12, 16, 20, None]
@@ -68,7 +71,7 @@ def depth_and_leaf_hyperparameter_tuning(processed_df, feature_list, seasons, ta
     print(results_df.to_string())
 
     # Save results for reference given your reproducibility history
-    with open('hyperparam_search_stage1.json', 'w') as f:
+    with open(os.path.join(RESULTS_DIR, 'hyperparam_search_stage1.json'), 'w') as f:
         json.dump(results, f, indent=2, default=str)
 
 
@@ -126,7 +129,7 @@ def n_estimator_max_features_tuning(processed_df, feature_list, seasons, target_
     print(results_df.to_string())
 
     # Save for reference, given your reproducibility history
-    with open('hyperparam_search_stage2_nest_maxfeat.json', 'w') as f:
+    with open(os.path.join(RESULTS_DIR, 'hyperparam_search_stage2_nest_maxfeat.json'), 'w') as f:
         json.dump(results, f, indent=2, default=str)
 
 
@@ -179,7 +182,7 @@ def max_samples_tuning(processed_df, feature_list, seasons, target_col):
     results_df = pd.DataFrame(results).sort_values('avg_auc', ascending=False)
     print(results_df.to_string())
 
-    with open('hyperparam_search_stage3_maxsamples.json', 'w') as f:
+    with open(os.path.join(RESULTS_DIR, 'hyperparam_search_stage3_maxsamples.json'), 'w') as f:
         json.dump(results, f, indent=2, default=str)
 
 

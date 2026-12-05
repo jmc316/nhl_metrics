@@ -6,10 +6,21 @@ import nhl_client as nhlc
 from tabulate import tabulate
 from datetime import datetime as dt
 from utils.file_utils import csvSave
-from nhl_final_standings import main as nhl_final_standings_main
+from comp_vision.nhl_final_standings import main as nhl_final_standings_main
 
 
 def nhl_team_standings(season_name, today_dt=dt.now().date().strftime(cons.date_format_yyyy_mm_dd), data_df=None):
+    '''
+    Retrieves and processes NHL team standings for a given season.
+
+    Parameters:
+    season_name (str): The name of the season to retrieve standings for.
+    today_dt (str): The current date in the format specified by cons.date_format_yyyy_mm_dd.
+    data_df (pd.DataFrame, optional): Preloaded data frame containing team standings. If None, data will be fetched from the NHL client.
+
+    Returns:
+    None
+    '''
 
     if data_df is None:
         data_df = nhlc.get_nhl_team_standings()
@@ -46,6 +57,15 @@ def nhl_team_standings(season_name, today_dt=dt.now().date().strftime(cons.date_
 
 
 def _sort_conference_wildcard_spots(conf_df):
+    '''
+    Sorts the wildcard spots within a conference based on playoff seed and points.
+
+    Parameters:
+    conf_df (pd.DataFrame): Data frame containing team standings for a specific conference.
+
+    Returns:
+    pd.DataFrame: Sorted data frame with wildcard spots ordered appropriately.
+    '''
 
     sort_df = conf_df.copy()
     playoff_seed_str = sort_df[cons.playoff_seed_col].fillna(cons.missed_val).astype(str).str.lower()
@@ -80,6 +100,16 @@ def _sort_conference_wildcard_spots(conf_df):
 
 
 def print_wildcard_standings(data_df, conference_name):
+    '''
+    Prints the wildcard standings for a given conference.
+
+    Parameters:
+    data_df (pd.DataFrame): Data frame containing team standings for the conference.
+    conference_name (str): Name of the conference (e.g., 'Eastern' or 'Western').
+
+    Returns:
+    None
+    '''
 
     print(f'\n--- {conference_name} Conference Wild Card ---')
     for _, team in data_df.iterrows():
@@ -97,6 +127,16 @@ def print_wildcard_standings(data_df, conference_name):
 
     
 def assign_game_points(season_results, to_csv=False):
+    '''
+    Assigns game points to each team based on predicted scores and last period type.
+
+    Parameters:
+    season_results (pd.DataFrame): Data frame containing season game results.
+    to_csv (bool, optional): Whether to save the results to a CSV file. Defaults to False.
+
+    Returns:
+    pd.DataFrame: Updated data frame with assigned game points.
+    '''
 
     print('Assigning game points...')
 
@@ -118,6 +158,19 @@ def assign_game_points(season_results, to_csv=False):
 
 
 def home_away_accumulation(home_df, away_df, stat_col, keep_segregated_cols=False, debug=False):
+    '''
+    Accumulates home and away statistics for each team and optionally keeps segregated columns.
+
+    Parameters:
+    home_df (pd.DataFrame): Data frame containing home team statistics.
+    away_df (pd.DataFrame): Data frame containing away team statistics.
+    stat_col (str): The column name of the statistic to accumulate.
+    keep_segregated_cols (bool, optional): Whether to keep the original home and away columns. Defaults to False.
+    debug (bool, optional): Whether to print debug information. Defaults to False.
+
+    Returns:
+    pd.DataFrame: Data frame with accumulated statistics for each team.
+    '''
 
     # fill in missing teams in the homeTeam dataframe with a single set-difference + concat instead of a per-team membership scan
     missing_home_teams = [team for team in cons.team_info.keys() if team not in set(home_df[cons.home_team_name_col])]
@@ -148,6 +201,17 @@ def home_away_accumulation(home_df, away_df, stat_col, keep_segregated_cols=Fals
 
 
 def generate_final_standings(season_results, today_dt, to_csv=False):
+    '''
+    Generates the final standings for the current NHL season based on season results.
+
+    Parameters:
+    season_results (pd.DataFrame): Data frame containing season game results.
+    today_dt (str): The current date in the format specified by cons.date_format_yyyy_mm_dd.
+    to_csv (bool, optional): Whether to save the final standings to a CSV file. Defaults to False.
+
+    Returns:
+    pd.DataFrame: Data frame containing the final standings for each team.
+    '''
 
     print('Generating final standings...')
     
@@ -289,6 +353,15 @@ def generate_final_standings(season_results, today_dt, to_csv=False):
 
 
 def playoff_probabilities_printer(count_df):
+    '''
+    Prints the playoff probabilities for each team based on the count data frame.
+
+    Parameters:
+    count_df (pd.DataFrame): Data frame containing playoff spot counts and probabilities for each team.
+
+    Returns:
+    None
+    '''
 
     percent_cols = [cons.team_name_col, f'{cons.div_1_val}_%', f'{cons.div_2_val}_%', f'{cons.div_3_val}_%', f'{cons.wc_1_val}_%', f'{cons.wc_2_val}_%', f'{cons.missed_val}_%', f'{cons.playoff_per_col}']
 

@@ -6,7 +6,7 @@ import numpy as np
 import constants as cons
 
 from features.features import feat_update
-from schedule import load_sched_df_features
+# from schedule import load_sched_df_features
 from utils.skl_utils import preprocess_feature_data
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, roc_auc_score
@@ -117,7 +117,7 @@ def main():
     parser.add_argument('--limit', type=int, default=None, help='Limit the number of parameter combinations to try.')
     args = parser.parse_args()
 
-    base_sched_df = load_sched_df_features()
+    # base_sched_df = load_sched_df_features()
     formula_grid = build_formula_grid(limit=args.limit)
 
     results = []

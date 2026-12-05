@@ -5,8 +5,17 @@ import pandas as pd
 import constants as cons
 
 
-# standardized universal csv loading function
 def csvLoad(folder, filename):
+    '''
+    Standardized universal CSV loading function.
+
+    Parameters:
+    folder (str): The folder path where the CSV file is located.
+    filename (str): The name of the CSV file to load.
+
+    Returns:
+    pd.DataFrame: The loaded CSV data as a pandas DataFrame.
+    '''
 
     filepath = os.path.join(folder, filename)
     dfdata = pd.read_csv(filepath, low_memory=False)
@@ -20,8 +29,18 @@ def csvLoad(folder, filename):
     return dfdata
 
 
-# standardized universal csv saving function
 def csvSave(dfdata, folder, filename):
+    '''
+    Standardized universal CSV saving function.
+
+    Parameters:
+    dfdata (pd.DataFrame): The DataFrame to save as a CSV file.
+    folder (str): The folder path where the CSV file should be saved.
+    filename (str): The name of the CSV file to save.
+
+    Returns:
+    None
+    '''
 
     try:
         if not os.path.exists(folder):
@@ -34,8 +53,17 @@ def csvSave(dfdata, folder, filename):
         print(f'Error saving CSV file: {ex}')
 
 
-# standardized universal pickle loading function
 def pklLoad(folder, filename):
+    '''
+    Standardized universal pickle loading function.
+
+    Parameters:
+    folder (str): The folder path where the pickle file is located.
+    filename (str): The name of the pickle file to load.
+
+    Returns:
+    Any: The loaded pickle data.
+    '''
 
     filepath = os.path.join(folder, filename)
     try:
@@ -48,8 +76,18 @@ def pklLoad(folder, filename):
     return data
 
 
-# standardized universal pickle saving function
 def pklSave(data, folder, filename):
+    '''
+    Standardized universal pickle saving function.
+
+    Parameters:
+    data (Any): The data to save as a pickle file.
+    folder (str): The folder path where the pickle file should be saved.
+    filename (str): The name of the pickle file to save.
+
+    Returns:
+    None
+    '''
 
     try:
         if not os.path.exists(folder):
@@ -62,8 +100,18 @@ def pklSave(data, folder, filename):
         print(f'Error saving pickle file: {ex}')
 
 
-# standardized universal txt saving function
 def txtSave(data, folder, filename):
+    '''
+    Standardized universal TXT saving function.
+
+    Parameters:
+    data (list): The list of strings to save as a TXT file.
+    folder (str): The folder path where the TXT file should be saved.
+    filename (str): The name of the TXT file to save.
+
+    Returns:
+    None
+    '''
 
     try:
         if not os.path.exists(folder):

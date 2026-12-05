@@ -1,5 +1,3 @@
-"""Builds goalie-based features (save %, GAA, rest, recent start counts) for the model dataset."""
-
 import numpy as np
 import pandas as pd
 import constants as cons
@@ -22,12 +20,20 @@ _GOALS_AGAINST_COL_BY_FILT = {
 }
 
 
-def goalie_features_update(data_df_in=pd.DataFrame, verbose=False):
-    """Add all goalie features to data_df_in (or a freshly loaded feature set if empty).
+def goalie_features_update(data_df_in=None, verbose=False):
+    '''
+    Adds goalie-based features (save %, GAA, rest, recent start counts) to the model dataset.
 
-    For each feature, home/away values are computed and then collapsed into a single
-    home-minus-away relational column, since only the relative difference is used by the model.
-    """
+    Parameters:
+    data_df_in (pd.DataFrame, optional): Input data frame to update. If empty, a fresh feature set is loaded. Defaults to pd.DataFrame.
+    verbose (bool, optional): Whether to print verbose output. Defaults to False.
+
+    Returns:
+    pd.DataFrame: Updated data frame with goalie-based features.
+    '''
+
+    if data_df_in is None:
+        data_df_in = pd.DataFrame()
 
     if data_df_in.empty:
         data_df = load_sched_df_features(feat_set_label='goalie')
@@ -39,7 +45,7 @@ def goalie_features_update(data_df_in=pd.DataFrame, verbose=False):
                        cons.num_season_starts_col]
 
     # features to add in the future
-    future_features = ['mins_played_last']
+    # future_features = ['mins_played_last']
 
     goalie_df = load_goalie_df()
 
@@ -129,8 +135,13 @@ def goalie_features_update(data_df_in=pd.DataFrame, verbose=False):
 
 
 def load_goalie_df():
-    """Load the per-game goalie stats dataframe used as the source for all goalie features."""
+    '''
+    Loads the per-game goalie stats dataframe used as the source for all goalie features.
 
+    Returns:
+    pd.DataFrame: Data frame containing per-game goalie stats.
+    '''
+    
     # load the saved goalie features dataframe
     goalie_df = csvLoad(cons.goalie_features_folder, cons.goalie_data_filename)
     goalie_df[cons.starttime_est_col] = pd.to_datetime(goalie_df[cons.starttime_est_col])
@@ -141,10 +152,18 @@ def load_goalie_df():
 
 
 def _asof_merge_goalie_stat(data_df, goalie_sorted, team_goalie_id_col, stat_cols):
-    """As-of join each data_df row to the most recent prior game played by its starting goalie.
+    '''
+    As-of join each data_df row to the most recent prior game played by its starting goalie.
 
-    Returns goalie_sorted's starttime and stat_cols, re-indexed to align with data_df.
-    """
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    goalie_sorted (pd.DataFrame): Sorted goalie stats data frame.
+    team_goalie_id_col (str): Column name for the team's starting goalie ID.
+    stat_cols (list): List of stat columns to merge.
+
+    Returns:
+    pd.DataFrame: Merged data frame with the most recent prior goalie stats.
+    '''
 
     left = data_df[[team_goalie_id_col, cons.starttime_est_col]].reset_index()
     left = left.sort_values(cons.starttime_est_col)
@@ -158,8 +177,21 @@ def _asof_merge_goalie_stat(data_df, goalie_sorted, team_goalie_id_col, stat_col
 
 
 def save_per_n(data_df, goalie_df, team, window, filt=None, verbose=False):
-    """Add <team>'s starting goalie's save percentage over their prior `window` games (or 'Season' to date)."""
+    '''
+    Add <team>'s starting goalie's save percentage over their prior `window` games (or 'Season' to date).
 
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    goalie_df (pd.DataFrame): Data frame containing per-game goalie stats.
+    team (str): Team identifier (e.g., 'home' or 'away').
+    window (int or str): Number of prior games to consider, or 'Season' for season-to-date stats.
+    filt (str, optional): Filter to apply to the stats columns. Defaults to None.
+    verbose (bool, optional): Whether to print verbose output. Defaults to False.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the save percentage column added.
+    '''
+    
     # create a new column for the save percentage over the last n games for each starting goalie
     if not filt:
         save_per_n_col = cons.save_per_n_col.format(pre=team, n=window)
@@ -197,8 +229,21 @@ def save_per_n(data_df, goalie_df, team, window, filt=None, verbose=False):
 
 
 def gaa_n(data_df, goalie_df, team, window, filt=None, verbose=False):
-    """Add <team>'s starting goalie's goals-against-per-60 over their prior `window` games (or 'Season' to date)."""
+    '''
+    Add <team>'s starting goalie's goals-against-per-60 over their prior `window` games (or 'Season' to date).
 
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    goalie_df (pd.DataFrame): Data frame containing per-game goalie stats.
+    team (str): Team identifier (e.g., 'home' or 'away').
+    window (int or str): Number of prior games to consider, or 'Season' for season-to-date stats.
+    filt (str, optional): Filter to apply to the stats columns. Defaults to None.
+    verbose (bool, optional): Whether to print verbose output. Defaults to False.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the goals-against-per-60 column added.
+    '''
+    
     # create a new column for the goals against average over the last n games for each starting goalie
     if not filt:
         gaa_n_col = cons.gaa_n_col.format(pre=team, n=window)
@@ -233,7 +278,19 @@ def gaa_n(data_df, goalie_df, team, window, filt=None, verbose=False):
 
 
 def goalie_rest(data_df, goalie_df, team, verbose=False):
-    """Add the number of days since <team>'s starting goalie last played."""
+    '''
+    Add the number of days since <team>'s starting goalie last played.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    goalie_df (pd.DataFrame): Data frame containing per-game goalie stats.
+    team (str): Team identifier (e.g., 'home' or 'away').
+    verbose (bool, optional): Whether to print verbose output. Defaults to False.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the goalie rest column added.
+
+    '''
 
     team_goalie_id_col = f'{team}_goalie_id'
 
@@ -249,7 +306,19 @@ def goalie_rest(data_df, goalie_df, team, verbose=False):
 
 
 def goalie_starts_n(data_df, goalie_df, team, window, verbose=False):
-    """Add the number of games <team>'s starting goalie has started in the trailing `window` days (or so far this season)."""
+    '''
+    Add the number of games <team>'s starting goalie has started in the trailing `window` days (or so far this season).
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    goalie_df (pd.DataFrame): Data frame containing per-game goalie stats.
+    team (str): Team identifier (e.g., 'home' or 'away').
+    window (int or str): Number of prior games to consider, or 'Season' for season-to-date stats.
+    verbose (bool, optional): Whether to print verbose output. Defaults to False.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the number of starts column added.
+    '''
 
     team_goalie_id_col = f'{team}_goalie_id'
     num_starts_n_col = cons.num_starts_n_col.format(pre=team, n=window)

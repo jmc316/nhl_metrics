@@ -1,5 +1,4 @@
 import os
-import playoffs
 
 import shap
 import numpy as np
@@ -11,12 +10,28 @@ import utils.skl_utils as sklu
 
 from datetime import datetime as dt
 from collections import defaultdict
+from postseason import playoffs
 from utils.file_utils import csvLoad, csvSave
 from features.features import feature_data_load
-from playoff_probability import display_playoff_probability
+from comp_vision.playoff_probability import display_playoff_probability
 
 
 def predict_season(to_csv, rnd_prob, today_dt, feature_df = None, term_out=True, model=None):
+    '''
+    Predicts the outcomes of NHL games for the season based on the provided feature data and model.
+
+    Parameters:
+    to_csv (bool): Whether to save the predictions to a CSV file.
+    rnd_prob (float): The random probability for model inference.
+    today_dt (str): The current date in 'YYYY-MM-DD' format.
+    feature_df (pd.DataFrame, optional): The DataFrame containing game features (default: None).
+    term_out (bool, optional): Whether to print predictions to the terminal (default: True).
+    model (object, optional): The trained model to use for predictions (default: None).
+
+    Returns:
+    feature_df (pd.DataFrame): The updated feature DataFrame with win probability columns added.
+    model (object): The trained model used for predictions.
+    '''
 
     # load all of the feature data with all actuals
     if feature_df is None:
@@ -61,7 +76,7 @@ def predict_season(to_csv, rnd_prob, today_dt, feature_df = None, term_out=True,
 
             home_team = cons.team_name_addrev_map[row[cons.home_team_name_col]]
             away_team = cons.team_name_addrev_map[row[cons.away_team_name_col]]
-            ot_str = ' (OT)' if row[cons.last_period_col]=='OT' else ''
+            # ot_str = ' (OT)' if row[cons.last_period_col]=='OT' else ''
 
             # if row[cons.home_win_prob_col] > row[cons.away_win_prob_col]:
             #     print(f"\t{away_team.lower()} {(row[cons.away_win_prob_col]*100):.2f} at {home_team} {(row[cons.home_win_prob_col]*100):.2f}{ot_str}")
@@ -82,6 +97,15 @@ def predict_season(to_csv, rnd_prob, today_dt, feature_df = None, term_out=True,
 
 
 def create_df_set(today_dt):
+    '''
+    Creates and returns the season schedule DataFrame by loading existing schedule files or fetching data from the API.
+
+    Parameters:
+    today_dt (str): The current date in 'YYYY-MM-DD' format.
+
+    Returns:
+    sched_df (pd.DataFrame): The DataFrame containing the season schedule.
+    '''
 
     # a list of schedule files that have already been generated
     season_sched_list = [file for file in os.listdir(cons.season_sched_folder) if file.endswith(cons.season_sched_filename.format(season=''))]
@@ -101,6 +125,17 @@ def create_df_set(today_dt):
 
 
 def preprocess_historic_data(feature_df, today_dt):
+    '''
+    Preprocesses the historic feature data to remove future games and irrelevant seasons based on the current date.
+
+    Parameters:
+    feature_df (pd.DataFrame): The DataFrame containing game features.
+    today_dt (str): The current date in 'YYYY-MM-DD' format.
+
+    Returns:
+    feature_df (pd.DataFrame): The preprocessed feature DataFrame.
+    '''
+    
     # get the season name corresponding to the inputted today_dt
     season_name = max(feature_df.loc[feature_df[cons.starttime_est_col].dt.date <= dt.strptime(today_dt, "%Y-%m-%d").date(),
                                         cons.season_name_col])
@@ -177,6 +212,15 @@ def preprocess_historic_data(feature_df, today_dt):
 
 
 def load_season_df(season_name):
+    '''
+    Loads the season schedule DataFrame for the given season name, either from a CSV file or by fetching from the API.
+
+    Parameters:
+    season_name (str): The name of the season in 'YYYYYYYY' format (e.g., '20232024').
+
+    Returns:
+    season_df (pd.DataFrame): The DataFrame containing the season schedule.
+    '''
 
     season_filename = cons.season_sched_filename.format(season=season_name)
     season_df = csvLoad(cons.season_sched_folder, season_filename)
@@ -186,6 +230,15 @@ def load_season_df(season_name):
 
 
 def clean_season_df(season_df):
+    '''
+    Cleans the season schedule DataFrame by converting date columns to datetime, sorting, and ensuring correct data types.
+
+    Parameters:
+    season_df (pd.DataFrame): The DataFrame containing the season schedule.
+
+    Returns:
+    season_df (pd.DataFrame): The cleaned season schedule DataFrame.
+    '''
 
     season_df[cons.starttime_utc_col] = pd.to_datetime(season_df[cons.starttime_utc_col], format='ISO8601')
     season_df[cons.starttime_est_col] = season_df[cons.starttime_utc_col].dt.tz_convert('EST')
@@ -202,6 +255,18 @@ def clean_season_df(season_df):
 
 
 def create_season_df(season_name, from_csv=True, to_csv=False, debug=False):
+    '''
+    Creates the season schedule DataFrame for the given season by either loading from CSV or fetching from the API.
+
+    Parameters:
+    season_name (str): The name of the season in 'YYYYYYYY' format (e.g., '20232024').
+    from_csv (bool, optional): Whether to load the schedule from CSV if available (default: True).
+    to_csv (bool, optional): Whether to save the fetched schedule to CSV (default: False).
+    debug (bool, optional): Whether to print debug information (default: False).
+
+    Returns:
+    season_sched (pd.DataFrame): The DataFrame containing the season schedule.
+    '''
 
     print(f'\tRetrieving {season_name[:4]}-{season_name[4:]} NHL season schedule...')
 
@@ -236,6 +301,17 @@ def create_season_df(season_name, from_csv=True, to_csv=False, debug=False):
 
 
 def playoff_spot_predictions(today_dt, n=100, to_csv=True):
+    '''
+    Predicts the playoff spots for each team based on the current season's results and simulations.
+
+    Parameters:
+    today_dt (str): The current date in 'YYYY-MM-DD' format.
+    n (int, optional): The number of simulations to run (default: 100).
+    to_csv (bool, optional): Whether to save the results to CSV (default: True).
+
+    Returns:
+    count_df (pd.DataFrame): The DataFrame containing the count of playoff seeds for each team across all simulations.
+    '''
 
     # initialize dataframe to store the count of playoff seeds for each team across all simulations; this will be used to calculate the probabilities of each team making the playoffs and their likely seed
     count_df = pd.DataFrame(columns=[cons.team_name_col, cons.div_1_val, cons.div_2_val, cons.div_3_val, cons.wc_1_val, cons.wc_2_val, cons.missed_val, cons.make_r2_val, cons.make_r3_val, cons.make_cup_final_val, cons.win_cup_val])
@@ -320,7 +396,6 @@ def playoff_spot_predictions(today_dt, n=100, to_csv=True):
 
 
 if __name__ == "__main__":
-    import playoffs
 
     # schedule_update()
 

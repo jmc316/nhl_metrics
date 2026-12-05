@@ -1,5 +1,3 @@
-"""Builds schedule-based features (rest, travel, rivalries, playoff context, etc.) for the model dataset."""
-
 import bisect
 
 import numpy as np
@@ -10,8 +8,20 @@ from schedule import load_sched_df_features
 from utils.file_utils import csvLoad, csvSave
 
 
-def sched_features_update(data_df_in=pd.DataFrame, verbose=False):
-    """Add all schedule features to data_df_in (or a freshly loaded feature set if empty)."""
+def sched_features_update(data_df_in=None, verbose=False):
+    '''
+    Add all schedule features to data_df_in (or a freshly loaded feature set if empty).
+
+    Parameters:
+    data_df_in (pd.DataFrame, optional): Input data frame containing game data. Defaults to an empty DataFrame.
+    verbose (bool, optional): Whether to print verbose output. Defaults to False.
+
+    Returns:
+    pd.DataFrame: Updated data frame with schedule features added.
+    '''
+
+    if data_df_in is None:
+        data_df_in = pd.DataFrame()
 
     if data_df_in.empty:
         data_df = load_sched_df_features()
@@ -25,7 +35,7 @@ def sched_features_update(data_df_in=pd.DataFrame, verbose=False):
                       cons.market_intensity_col, cons.is_ret_home_trap_col, cons.is_venue_alt_shock_col, cons.playoff_series_score_col]
 
     # features to add in the future
-    future_features = ['isMajorCeremonyNight']
+    # future_features = ['isMajorCeremonyNight']
 
     for feature in sched_features:
 
@@ -158,10 +168,15 @@ def sched_features_update(data_df_in=pd.DataFrame, verbose=False):
 
 
 def game_time_seconds_est(data_df):
-    """
-    Adds a new column to the input DataFrame that represents the game start time in EST timezone in
-    seconds since midnight.
-    """
+    '''
+    Compute the game start time in EST timezone in seconds since midnight.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+
+    Returns:
+    pd.DataFrame: Updated data frame with game start time in seconds since midnight added.
+    '''
 
     # the start time of the game in EST timezone
     data_df[cons.game_time_secs_est_col] = (data_df[cons.starttime_est_col] - data_df[cons.starttime_est_col].dt.normalize()).dt.total_seconds().astype(int)
@@ -170,10 +185,15 @@ def game_time_seconds_est(data_df):
 
 
 def day_of_week(data_df):
-    """
-    Adds a new column to the input DataFrame that represents the day of the week the game is played.
-    The day of the week is represented as an integer (0=Monday, 1=Tuesday, ..., 6=Sunday).
-    """
+    '''
+    Compute the day of the week the game is played.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+
+    Returns:
+    pd.DataFrame: Updated data frame with day of the week column added.
+    '''
 
     # the day of the week the game is played
     data_df[cons.day_of_week_col] = data_df[cons.starttime_est_col].dt.dayofweek.astype(int)
@@ -182,12 +202,18 @@ def day_of_week(data_df):
 
 
 def reg_game_num_perc(data_df, team_col):
-    """
-    Adds a new column to the input DataFrame that represents how far into the regular season (as a
-    percentage, 0 to 1) each game falls for the team, counting both home and away games in chronological
-    order. Only gameType==2 (regular season) games count toward the total; gameType==3 (playoff) games
-    are always given a value of 1.0.
-    """
+    '''
+    Compute how far into the regular season (as a percentage, 0 to 1) each game falls for the team,
+    counting both home and away games in chronological order. Only gameType==2 (regular season) games
+    count toward the total; gameType==3 (playoff) games are always given a value of 1.0.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    team_col (str): Column name indicating the team (home or away) for which to compute the game number percentage.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the game number percentage column added.
+    '''
 
     row_id_col = '_row_id'
     team_col_name = '_team'
@@ -247,11 +273,17 @@ def reg_game_num_perc(data_df, team_col):
 
 
 def playoff_game_num(data_df, team_col):
-    """
-    Adds a new column to the input DataFrame that represents the running count of playoff games played by
-    the team that season, counting both home and away games in chronological order. The calculation is
+    '''
+    Compute the running count of playoff games played by the team that season, counting both home and away games in chronological order. The calculation is
     done separately for each team within each season. Set to 0 for all non-playoff games (gameType != 3).
-    """
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    team_col (str): Column name indicating the team (home or away) for which to compute the playoff game number.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the playoff game number column added.
+    '''
 
     row_id_col = '_row_id'
     team_col_name = '_team'
@@ -304,10 +336,17 @@ def playoff_game_num(data_df, team_col):
     
 
 def days_rest(data_df, team_col):
-    """
-    Adds a new column to the input DataFrame that represents the number of days since the last game for each team.
+    '''
+    Compute the number of days since the last game for each team.
     The calculation is done separately for each team within each season.
-    """
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    team_col (str): Column name indicating the team (home or away) for which to compute the days of rest.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the days of rest column added.
+    '''
 
     # Local helper column names used for temporary reshaping.
     row_id_col = '_row_id'
@@ -354,10 +393,15 @@ def days_rest(data_df, team_col):
 
 
 def is_outdoor_venue(data_df):
-    """
-    Adds a new column to the input DataFrame that indicates whether the game is played in an outdoor venue.
-    The value is 1 if the game is outdoors, and 0 otherwise.
-    """
+    '''
+    Compute whether the game is played in an outdoor venue.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the outdoor venue indicator column added.
+    '''
 
     # Determine if the venue is outdoors based on the venue name or other criteria.
     data_df[cons.is_outdoor_venue_col] = data_df[cons.venue_col].apply(lambda x: 1 if x in cons.outdoor_venues else 0)
@@ -366,10 +410,15 @@ def is_outdoor_venue(data_df):
 
 
 def road_trip_sequence(data_df):
-    """
-    Adds a new column to the input DataFrame that indicates the sequence of games played on the road for each team.
-    The value is an integer representing the number of consecutive road games played by the team.
-    """
+    '''
+    Compute the sequence of games played on the road for each team.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the road trip sequence column added.
+    '''
 
     # Local helper column names used for temporary reshaping.
     row_id_col = '_row_id'
@@ -422,10 +471,18 @@ def road_trip_sequence(data_df):
 
 
 def games_played_last_n_days(data_df, team_col, n):
-    """
-    Adds a new column to the input DataFrame that counts the number of games played in the last N days for each team.
+    '''
+    Compute the number of games played by each team in the last N days.
     The calculation is done separately for each team within each season.
-    """
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    team_col (str): Column name indicating the team (home or away) for which to compute the games played.
+    n (int): Number of days to look back for counting games.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the games played in the last N days column added.
+    '''
 
     # Local helper column names used for temporary reshaping.
     row_id_col = '_row_id'
@@ -483,10 +540,18 @@ def games_played_last_n_days(data_df, team_col, n):
 
 
 def travel_distance_last_n_days(data_df, team_col, n, backfill=True):
-    """
-    Adds a new column to the input DataFrame with each team's average travel distance (km, great-circle)
-    between venues over its games in the trailing N days before the current game.
-    """
+    '''
+    Compute each team's average travel distance (in kilometers, great-circle) between venues over its games in the trailing N days before the current game.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    team_col (str): Column name indicating the team (home or away) for which to compute the travel distance.
+    n (int): Number of days to look back for computing travel distance.
+    backfill (bool, optional): Whether to backfill missing values. Defaults to True.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the travel distance in the last N days column added.
+    '''
 
     # load the geolocation file for venues and merge with the feature dataframe
     geoloc_df = csvLoad(cons.util_data_folder, cons.venue_geoloc_filename)
@@ -602,9 +667,15 @@ def travel_distance_last_n_days(data_df, team_col, n, backfill=True):
 
 
 def _venue_utc_offset_hours(data_df):
-    """
-    Returns a Series of the UTC offset (in hours) of each game's venue timezone at the game's start time.
-    """
+    '''
+    Compute the UTC offset (in hours) of each game's venue timezone at the game's start time.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+
+    Returns:
+    pd.Series: Series of the UTC offset (in hours) for each game's venue timezone.
+    '''
 
     game_est = data_df[cons.starttime_est_col].dt.tz_localize(cons.est_tz)
     tz_names = data_df[cons.venue_timezone_col]
@@ -620,11 +691,18 @@ def _venue_utc_offset_hours(data_df):
 
 
 def time_zones_crossed_last_n_days(data_df, team_col, n):
-    """
-    Adds a new column to the input DataFrame that represents the total number of time zones crossed by each
-    team over its last N games (including the travel into the current game). The calculation is done
-    separately for each team within each season.
-    """
+    '''
+    Compute the total number of time zones crossed by each team over its last N games (including the travel into the current game).
+    The calculation is done separately for each team within each season.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    team_col (str): Column name indicating the team (home or away) for which to compute the time zones crossed.
+    n (int): Number of games to look back for computing time zones crossed.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the time zones crossed in the last N games column added.
+    '''
 
     # Local helper column names used for temporary reshaping.
     row_id_col = '_row_id'
@@ -680,10 +758,16 @@ def time_zones_crossed_last_n_days(data_df, team_col, n):
 
 
 def is_home_opener(data_df):
-    """
-    Adds a new column to the input DataFrame that indicates whether the game is the home opener for the home team.
+    '''
+    Compute whether the game is the home opener for the home team.
     The value is 1 if the game is the home opener, and 0 otherwise.
-    """
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the home opener indicator column added.
+    '''
 
     # Determine if the game is the home opener based on the game number for the home team.
     data_df[cons.is_home_opener_col] = (data_df[cons.reg_game_num_perc_col.format(team='home')] < 0.02).astype(int)
@@ -692,10 +776,15 @@ def is_home_opener(data_df):
 
 
 def rival_match(data_df):
-    """
-    Adds a new column to the input DataFrame that indicates if the matchup is between two teams in the
-    same division (2), in the same conference (1), or neither (0).
-    """
+    '''
+    Compute if the matchup is between two teams in the same division (2), in the same conference (1), or neither (0).
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the rival match indicator column added.
+    '''
 
     home_divisions = data_df[cons.home_team_name_col].map(lambda team: (cons.team_info.get(team) or cons.defunct_team_info.get(team))['division'])
     away_divisions = data_df[cons.away_team_name_col].map(lambda team: (cons.team_info.get(team) or cons.defunct_team_info.get(team))['division'])
@@ -711,10 +800,16 @@ def rival_match(data_df):
 
 
 def market_intensity(data_df):
-    """
-    Adds a new column to the input DataFrame that indicates the market intensity of the home team.
-    The value is based on the market size and fan engagement, generated by Google Gemini
-    """
+    '''
+    Compute the market intensity of the home team.
+    The value is based on the market size and fan engagement, generated by Google Gemini.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the market intensity column added.
+    '''
 
     data_df[cons.market_intensity_col] = data_df[cons.home_team_name_col].map(lambda team: cons.market_intensity_map[team])
 
@@ -722,10 +817,16 @@ def market_intensity(data_df):
 
 
 def is_return_home_after_road_trip(data_df):
-    """
-    Adds a new column to the input DataFrame that indicates if the home team is returning home after a road trip of 3 or more games.
+    '''
+    Compute if the home team is returning home after a road trip of 3 or more games.
     The value is 1 if the game is the first home game after a road trip of 3 or more games, and 0 otherwise.
-    """
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the return home after road trip indicator column added.
+    '''
 
     # Local helper column names used for temporary reshaping.
     row_id_col = '_row_id'
@@ -781,10 +882,17 @@ def is_return_home_after_road_trip(data_df):
 
 
 def is_venue_altitude_shock(data_df):
-    """
-    Adds a new column to the input DataFrame that indicates if the venue is above 4,000ft elevation.
+    '''
+    Compute if the venue is above 4,000ft elevation.
     The value is 1 if the venue is above 4,000ft, and 0 otherwise.
-    """
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the venue altitude shock indicator column added.
+    '''
+
     high_altitude_venues = cons.high_altitude_venues
     data_df[cons.is_venue_alt_shock_col] = data_df[cons.venue_col].isin(high_altitude_venues).astype(int)
 
@@ -792,10 +900,17 @@ def is_venue_altitude_shock(data_df):
 
 
 def playoff_series_score(data_df, backfill=True):
-    """
-    Adds home/away playoff series score columns (games won so far in the current best-of-7 series)
-    for each playoff game. Non-playoff games are left at 0.
-    """
+    '''
+    Compute the home/away playoff series score for each playoff game.
+    Non-playoff games are left at 0.
+
+    Parameters:
+    data_df (pd.DataFrame): Input data frame containing game data.
+    backfill (bool): If True, only consider completed playoff games. If False, consider all games.
+
+    Returns:
+    pd.DataFrame: Updated data frame with the home/away playoff series score columns added.
+    '''
 
     # create dataframe to loop through
     if backfill:

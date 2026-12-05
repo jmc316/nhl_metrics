@@ -15,11 +15,18 @@ matplotlib.use('Agg')
 
 
 def daily_probability(today_dt, date_since, season, display_graphic=True):
-    """
-    Compute Kelly-criterion betting returns for all predicted games between date_since and today_dt,
-    save the results to the predictions folder, print accuracy/return summaries, and plot cumulative
-    bankroll growth (full/half/quarter Kelly) over the date range.
-    """
+    '''
+    Computes Kelly-criterion betting returns for all predicted games between date_since and today_dt.
+
+    Parameters:
+    today_dt (str): The current date in 'YYYY-MM-DD' format.
+    date_since (str): The start date for the analysis in 'YYYY-MM-DD' format.
+    season (str): The season identifier.
+    display_graphic (bool, optional): Whether to display the cumulative bankroll growth graph (default: True).
+
+    Returns:
+    None
+    '''
 
     # load the schedule data with game results
     season_actual_df = csvLoad(cons.season_sched_folder, cons.season_sched_filename.format(season=season))
@@ -122,7 +129,7 @@ def daily_probability(today_dt, date_since, season, display_graphic=True):
     # the date that playoffs starts for this season
     playoff_st_dt = season_actual_df.loc[season_actual_df[cons.game_type_col]==3, cons.starttime_est_col].dt.date.min()
 
-    full_kelly_return = odds_data.loc[odds_data[cons.starttime_est_col].dt.date >= pd.to_datetime(date_since).date(), f'{cons.winnings_col}_full'].sum()
+    # full_kelly_return = odds_data.loc[odds_data[cons.starttime_est_col].dt.date >= pd.to_datetime(date_since).date(), f'{cons.winnings_col}_full'].sum()
     half_kelly_return = odds_data.loc[odds_data[cons.starttime_est_col].dt.date >= pd.to_datetime(date_since).date(), f'{cons.winnings_col}_hlf'].sum()
     qtr_kelly_return = odds_data.loc[odds_data[cons.starttime_est_col].dt.date >= pd.to_datetime(date_since).date(), f'{cons.winnings_col}_qtr'].sum()
 
@@ -213,6 +220,18 @@ def daily_probability(today_dt, date_since, season, display_graphic=True):
 
 
 def new_pred_disp(pred_df, today_dt, half_kelly_bankroll, qtr_kelly_bankroll):
+    '''
+    Displays the predicted returns for upcoming games based on the provided predictions and current bankrolls.
+
+    Parameters:
+    pred_df (pd.DataFrame): The DataFrame containing predicted outcomes for upcoming games.
+    today_dt (str): The current date in 'YYYY-MM-DD' format.
+    half_kelly_bankroll (float): The current bankroll for half Kelly betting.
+    qtr_kelly_bankroll (float): The current bankroll for quarter Kelly betting.
+
+    Returns:
+    None
+    '''
 
     # load dataframe containing all odds data
     odds_data = csvLoad(cons.util_data_folder, cons.sched_odds_filename)

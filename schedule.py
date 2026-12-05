@@ -7,13 +7,19 @@ import nhl_client as nhlc
 import utils.player_feat_utils as pl_ut
 
 from zoneinfo import ZoneInfo
+from odds import update_odds_file
 from datetime import datetime as dt
 from utils.file_utils import csvLoad, csvSave
-from start_goalie import predict_starting_goalies, predict_starting_goalies_simple
-from odds import update_odds_file
+from start_goalie import predict_starting_goalies_simple
 
 
 def sched_update():
+    '''
+    Updates the NHL season schedule with actual game results by checking for missing data and fetching it from the API.
+
+    Returns:
+    None
+    '''
 
     ################################################
     ### 1. LOAD THE SAVED SCHEDULE DATA WITH ACTUALS
@@ -162,6 +168,17 @@ def sched_update():
 
 
 def fill_fut_sched_data(sched_df, season_type, term_out=True):
+    '''
+    Fills in future schedule data for the given season type by predicting lineups and starting goalies.
+
+    Parameters:
+    sched_df (pd.DataFrame): The DataFrame containing the schedule data.
+    season_type (int): The type of the season (e.g., regular season, playoffs).
+    term_out (bool, optional): Whether to print terminal output (default: True).
+
+    Returns:
+    sched_df (pd.DataFrame): The updated schedule DataFrame with future data filled in.
+    '''
 
     player_df = pl_ut.load_player_df()
     player_df = pl_ut.compute_player_value(player_df)
@@ -177,6 +194,15 @@ def fill_fut_sched_data(sched_df, season_type, term_out=True):
 
 
 def load_sched_df_features(feat_set_label=None):
+    '''
+    Loads the schedule DataFrame and prepares the feature DataFrame for model training or prediction.
+
+    Parameters:
+    feat_set_label (str, optional): The label indicating which feature set to include ('team' or 'goalie').
+
+    Returns:
+    feature_df (pd.DataFrame): The DataFrame containing the features for the specified feature set.
+    '''
 
     sched_df = load_sched_df()
 
@@ -229,6 +255,12 @@ def load_sched_df_features(feat_set_label=None):
 
 
 def load_sched_df():
+    '''
+    Loads all available season schedule CSV files and concatenates them into a single DataFrame.
+
+    Returns:
+    sched_df_saved (pd.DataFrame): The DataFrame containing the combined season schedule data.
+    '''
 
     # a list of schedule files that have already been generated
     season_sched_list = [file for file in os.listdir(cons.season_sched_folder) if file.endswith(cons.season_sched_filename.format(season=''))]
@@ -249,6 +281,15 @@ def load_sched_df():
 
 
 def load_season_df(season_name):
+    '''
+    Loads the season schedule DataFrame for the given season from CSV and cleans it.
+
+    Parameters:
+    season_name (str): The name of the season in 'YYYYYYYY' format (e.g., '20232024').
+
+    Returns:
+    season_df (pd.DataFrame): The cleaned season schedule DataFrame for the specified season.
+    '''
 
     season_filename = cons.season_sched_filename.format(season=season_name)
     season_df = csvLoad(cons.season_sched_folder, season_filename)
@@ -258,6 +299,15 @@ def load_season_df(season_name):
 
 
 def clean_schedule_df(data_df):
+    '''
+    Cleans the schedule DataFrame by converting date columns to datetime, sorting, and ensuring correct data types.
+
+    Parameters:
+    data_df (pd.DataFrame): The DataFrame containing the schedule data.
+
+    Returns:
+    data_df (pd.DataFrame): The cleaned schedule DataFrame.
+    '''
 
     data_df[cons.starttime_utc_col] = pd.to_datetime(data_df[cons.starttime_utc_col], format='ISO8601')
     data_df[cons.season_name_col] = data_df[cons.season_name_col].astype(str)

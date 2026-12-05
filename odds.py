@@ -2,6 +2,7 @@ import re
 import math
 import requests
 import unicodedata
+
 import pandas as pd
 import constants as cons
 
@@ -15,11 +16,31 @@ ODDS_COLUMNS = [
 
 
 def _team_key(name):
+    '''
+    Normalizes a team name by removing accents, converting to lowercase, and removing non-alphanumeric characters.
+
+    Parameters:
+    name (str): The team name to normalize.
+
+    Returns:
+    str: The normalized team name.
+    '''
+    
     name = unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode()
     return re.sub(r'[^a-z0-9]', '', name.lower())
 
 
 def _utc_timestamp(value):
+    '''
+    Converts a timestamp value to a UTC timestamp.
+
+    Parameters:
+    value (str or pd.Timestamp): The timestamp value to convert.
+
+    Returns:
+    pd.Timestamp: The converted UTC timestamp.
+    '''
+    
     timestamp = pd.Timestamp(value)
     if pd.isna(timestamp) or timestamp.tzinfo is None:
         raise ValueError('Odds timestamps must include a timezone.')
@@ -27,10 +48,32 @@ def _utc_timestamp(value):
 
 
 def _match_key(home, away, start):
+    '''
+    Generates a unique key for a matchup based on the home team, away team, and start time.
+
+    Parameters:
+    home (str): The home team name.
+    away (str): The away team name.
+    start (pd.Timestamp): The start time of the game.
+
+    Returns:
+    tuple: A tuple containing the normalized home team name, normalized away team name, and the start date in the EST timezone.
+    '''
+    
     return (_team_key(home), _team_key(away), start.tz_convert(cons.est_tz).date())
 
 
 def fetch_odds(api_key, bookmaker):
+    '''
+    Fetches odds data from the Odds API for a given bookmaker.
+
+    Parameters:
+    api_key (str): The API key for the Odds API.
+    bookmaker (str): The bookmaker to fetch odds for.
+
+    Returns:
+    list: A list of events with odds data.
+    '''
 
     try:
         response = requests.get(
@@ -64,6 +107,15 @@ def fetch_odds(api_key, bookmaker):
 
 
 def refresh_odds(odds_df):
+    '''
+    Refreshes the odds data for upcoming matches in the given DataFrame.
+
+    Parameters:
+    odds_df (pd.DataFrame): The DataFrame containing upcoming matches and their odds.
+
+    Returns:
+    None: The function updates the odds_df in place with the latest odds data.
+    '''
 
     # get the events from the Odds API
     events = fetch_odds(cons.odds_api_key, cons.odds_book)
@@ -152,6 +204,15 @@ def refresh_odds(odds_df):
 
 
 def update_odds_file(sched_df):
+    '''
+    Updates the odds file with the latest odds data for upcoming games.
+
+    Parameters:
+    sched_df (pd.DataFrame): The schedule DataFrame containing game information.
+
+    Returns:
+    pd.DataFrame: The updated odds DataFrame.
+    '''
 
     print('Updating odds file...')
 
