@@ -354,7 +354,14 @@ def explain_predictions(pred_data_x, model, home_team, away_team, game_date, tod
     plt.title(f"Predicted Home Win Probability — {away_team} at {home_team}, {game_date}", fontsize=14, pad=20)
     plt.tight_layout()
     # plt.show()
-    plt.savefig(cons.season_pred_folder.format(date=today_dt) + cons.shap_filename.format(home=home_team, away=away_team, date=game_date))
-    plt.close()
+    try:
+        plt.savefig(cons.season_pred_folder.format(date=today_dt) + cons.shap_filename.format(home=home_team, away=away_team, date=game_date))
+    except FileNotFoundError as e:
+        os.makedirs(cons.season_pred_folder.format(date=today_dt), exist_ok=True)
+        plt.savefig(cons.season_pred_folder.format(date=today_dt) + cons.shap_filename.format(home=home_team, away=away_team, date=game_date))
+    except Exception as e:
+        print(f"Error saving SHAP plot: {e}")
+    finally:
+        plt.close()
 
     pass
