@@ -71,7 +71,7 @@ For each predicted game, a SHAP waterfall chart is generated via `explain_predic
 
 ## Requirements
 
-- Python 3.10+ recommended
+- Python 3.12+ (required by the pinned `shap` release)
 - pip
 - Internet access (for live NHL API pulls)
 
@@ -219,7 +219,7 @@ call the live API or change the real odds CSV.
 request to `main`:
 
 - **Lint:** `ruff check . --select E9,F63,F7,F82` (syntax errors and undefined names).
-- **Test:** on Python 3.11-3.13, installs `requirements.txt`, runs `pip check`,
+- **Test:** on Python 3.12 and 3.13, installs `requirements.txt`, runs `pip check`,
   byte-compiles the sources, and runs `pytest` once `test_*.py` files exist.
 
 Run the same checks locally with `pip install ruff pytest`, then
