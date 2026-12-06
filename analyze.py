@@ -80,6 +80,101 @@ def prediction_analysis(actuals_df, date_since, date_until):
     return comparison_df
 
 
+def score_probabilities(scored_df):
+    '''
+    Score home-win probabilities against final results.
+
+    Parameters:
+    scored_df (pd.DataFrame): Completed games with a final score and home win probability.
+
+    Returns:
+    dict: Brier score, log loss, and the Brier score of always predicting the observed home win rate.
+    '''
+
+    home_won = (scored_df[cons.home_team_score_col] > scored_df[cons.away_team_score_col]).astype(int).to_numpy()
+    home_prob = scored_df[cons.home_win_prob_col].astype(float).clip(1e-15, 1 - 1e-15).to_numpy()
+
+    return {
+        'brier': np.mean((home_prob - home_won) ** 2),
+        'log_loss': -np.mean(home_won * np.log(home_prob) + (1 - home_won) * np.log(1 - home_prob)),
+        'brier_baseline': np.mean((home_won.mean() - home_won) ** 2)
+    }
+
+
+def live_performance_metrics(actuals_df, date_since, date_until, window_days=30):
+    '''
+    Score the saved predictions against completed games over a rolling window and the season to date.
+
+    Parameters:
+    actuals_df (pd.DataFrame): Data frame containing actual game results, including the game type.
+    date_since (str): Start date for the analysis (inclusive).
+    date_until (str): End date for the analysis (exclusive).
+    window_days (int, optional): Length of the rolling window ending at date_until (default: 30).
+
+    Returns:
+    dict: Metric names mapped to values. Names end in '_<window_days>d' or '_season' and are prefixed with
+        'live_', 'live_reg_' (regular season), or 'live_playoff_'. Completed games without a saved probability
+        are counted in the n_unscored metrics.
+    '''
+
+    comparison_df = prediction_analysis(actuals_df, date_since, date_until)
+    if comparison_df.empty:
+        return {}
+
+    game_types_df = actuals_df[[cons.game_id_col, cons.game_type_col]].drop_duplicates(cons.game_id_col)
+    completed_df = comparison_df.merge(game_types_df, on=cons.game_id_col, how='left')
+    completed_df = completed_df.loc[completed_df[cons.last_period_col].notna() &
+                                    completed_df[cons.game_type_col].isin([2, 3])].copy()
+    completed_df[cons.starttime_est_col] = pd.to_datetime(completed_df[cons.starttime_est_col])
+
+    window_start = pd.Timestamp(date_until) - pd.Timedelta(days=window_days)
+    windows = {f'{window_days}d': completed_df[cons.starttime_est_col] >= window_start,
+               'season': completed_df[cons.starttime_est_col].notna()}
+    phases = {'': None, 'reg_': 2, 'playoff_': 3}
+
+    metrics = {}
+    for window_name, window_mask in windows.items():
+        for phase_name, game_type in phases.items():
+            group_df = completed_df.loc[window_mask]
+            if game_type is not None:
+                group_df = group_df.loc[group_df[cons.game_type_col] == game_type]
+            scored_df = group_df.loc[group_df[cons.home_win_prob_col].notna()]
+
+            metrics[f'live_{phase_name}n_scored_{window_name}'] = len(scored_df)
+            metrics[f'live_{phase_name}n_unscored_{window_name}'] = len(group_df) - len(scored_df)
+            if scored_df.empty:
+                continue
+            for metric_name, value in score_probabilities(scored_df).items():
+                metrics[f'live_{phase_name}{metric_name}_{window_name}'] = value
+
+    return metrics
+
+
+def live_alerts(metrics, reference_brier):
+    '''
+    Check live performance metrics for conditions worth investigating.
+
+    Parameters:
+    metrics (dict): Output of live_performance_metrics.
+    reference_brier (float or None): The champion model's validation Brier score, or None if unavailable.
+
+    Returns:
+    list: Descriptions of each active alert; empty if none.
+    '''
+
+    alerts = []
+
+    if metrics.get('live_n_unscored_30d', 0) > 0:
+        alerts.append(f"{metrics['live_n_unscored_30d']} completed games in the last 30 days have no saved prediction")
+
+    if (reference_brier is not None and metrics.get('live_n_scored_30d', 0) >= cons.live_alert_min_games and
+            metrics['live_brier_30d'] > reference_brier + cons.live_alert_max_brier_increase):
+        alerts.append(f"30-day live Brier score {metrics['live_brier_30d']:.4f} is more than {cons.live_alert_max_brier_increase} "
+                      f"above the champion's validation Brier score {reference_brier:.4f}")
+
+    return alerts
+
+
 if __name__ == '__main__':
 
     # cons.last_actual_game_date = pd.to_datetime('2026-04-13').date()

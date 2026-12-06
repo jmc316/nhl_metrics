@@ -107,6 +107,39 @@ python -m mlflow ui --backend-store-uri sqlite:///mlflow.db
 Keep that terminal open and visit <http://127.0.0.1:5000>. Training can write
 to the SQLite database even when the dashboard is off.
 
+### Model Versioning And Monitoring
+
+Everything is tracked in MLflow (experiment `nhl_metrics`, store `mlflow.db`).
+
+**Versioning**
+  - Each training run logs validation metrics (Brier, log loss, constant-rate
+    baseline), params, SHAP and permutation importance, and registers the model
+    as `skl_rf_model`.
+  - A new version gets the `champion` alias only if it passes a sanity check:
+    validation log loss must beat the baseline and be no more than 2% worse than
+    the current champion. The run is tagged `promoted` and `promotion_reason`.
+    The first model is always promoted.
+  - Inference loads the `champion` version and tags each inference run with
+    `model_version` (`temporary_fit` for historic replays that fit a model on the fly).
+  - To roll back, point the alias at an older version:
+
+```python
+from mlflow import MlflowClient
+MlflowClient().set_registered_model_alias("skl_rf_model", "champion", <version>)
+```
+
+**Monitoring**
+  - Each prediction pass (`todate_predict`, `historic_predict`) opens an `inf_` run
+    that logs live metrics from saved predictions vs. actual results:
+    `live_[reg_|playoff_]{n_scored,n_unscored,brier,log_loss,brier_baseline}_{30d|season}`.
+  - Alerts are printed as `*** MODEL ALERT: ... ***` and logged as `alert_count`
+    plus `alert` / `alert_reasons` tags when:
+    - completed games in the last 30 days have no saved prediction, or
+    - the 30-day live Brier exceeds the champion's validation Brier by more than 0.02
+      (checked once at least 100 games are scored).
+  - Thresholds live in `constants.py` (`promotion_max_log_loss_increase`,
+    `live_alert_min_games`, `live_alert_max_brier_increase`).
+
 ## Automatic Odds Updates (Free)
 
 The schedule update also refreshes upcoming NHL moneylines from

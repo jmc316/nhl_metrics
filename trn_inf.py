@@ -7,6 +7,9 @@ import utils.skl_utils as sklu
 
 from datetime import datetime as dt
 from postseason import playoffs
+from schedule import clean_schedule_df
+from utils.file_utils import csvLoad
+from analyze import live_performance_metrics, live_alerts
 from pred_returns import daily_probability, new_pred_disp
 from features.features import feature_data_load
 from predict import predict_season, playoff_spot_predictions
@@ -59,6 +62,7 @@ def todate_predict():
 
         # mlflow metrics logging
         mlflow_inf_metric_log(playoff_df, model)
+        mlflow_live_perf_log(playoff_df, today_dt)
 
         mlflow.end_run()
 
@@ -96,8 +100,44 @@ def historic_predict(today_dt=None):
 
         # mlflow metrics logging
         mlflow_inf_metric_log(playoff_df, model)
+        mlflow_live_perf_log(playoff_df, today_dt)
 
         mlflow.end_run()
+
+
+def mlflow_live_perf_log(playoff_df, today_dt):
+    '''
+    Logs rolling and season-to-date performance of the saved predictions on completed games to MLflow.
+
+    Parameters:
+    playoff_df (pd.DataFrame): The DataFrame containing predictions for the current season.
+    today_dt (str): The prediction date in 'YYYY-MM-DD' format; games before this date are scored.
+
+    Returns:
+    None
+    '''
+
+    season = playoff_df[cons.season_name_col].max()
+    date_since = playoff_df.loc[playoff_df[cons.season_name_col]==season,
+                                cons.starttime_est_col].dt.date.min().strftime(cons.date_format_yyyy_mm_dd)
+
+    # load the schedule data with game results
+    season_actual_df = csvLoad(cons.season_sched_folder, cons.season_sched_filename.format(season=season))
+    season_actual_df = clean_schedule_df(season_actual_df)
+    season_actual_df[cons.starttime_est_col] = season_actual_df[cons.starttime_utc_col].dt.tz_convert(cons.est_tz).dt.tz_localize(None)
+
+    metrics = live_performance_metrics(season_actual_df, date_since, today_dt)
+    if metrics:
+        mlflow.log_metrics(metrics, step=int(today_dt.replace('-', '')))
+
+        # flag live performance problems relative to the champion's validation results
+        champion = sklu.get_champion_validation_metrics()
+        alerts = live_alerts(metrics, champion['val_tot_brier'] if champion else None)
+        mlflow.log_metric("alert_count", len(alerts), step=int(today_dt.replace('-', '')))
+        mlflow.set_tag("alert", str(bool(alerts)).lower())
+        mlflow.set_tag("alert_reasons", '; '.join(alerts))
+        for alert in alerts:
+            print(f'*** MODEL ALERT: {alert} ***')
 
 
 def mlflow_inf_metric_log(playoff_df, model):
@@ -113,6 +153,10 @@ def mlflow_inf_metric_log(playoff_df, model):
     '''
 
     data_df_fut = playoff_df[playoff_df[cons.last_period_col].isna()]
+
+    # record the exact registered version; models fit on the fly for historic replays have no registered version
+    mlflow.set_tag("model_version", str(getattr(model, 'mlflow_model_version', 'temporary_fit')))
+
     mlflow.log_metric("mean_home_win_prob", data_df_fut[cons.home_win_prob_col].mean())
     mlflow.log_metric("pct_pred_home_win", data_df_fut[cons.home_team_win_col].sum()/len(data_df_fut))
     mlflow.log_metric("n_games_pred", len(data_df_fut))

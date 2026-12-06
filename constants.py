@@ -263,6 +263,13 @@ sched_odds_filename = 'all_time_schedule_odds.csv'
 pred_ret_filename = 'prediction_returns_{date_since}_to_{today_dt}.csv'
 shap_filename = 'shap_{home}_{away}_{date}.png'
 
+# MLflow model registry and monitoring settings
+mlflow_model_name = 'skl_rf_model'
+mlflow_champion_alias = 'champion'
+promotion_max_log_loss_increase = 0.02 # a new model must be within 2% of the champion's validation log loss to be promoted
+live_alert_min_games = 100 # minimum games scored in the last 30 days before judging live performance
+live_alert_max_brier_increase = 0.02 # alert when the 30-day live Brier score exceeds the champion's validation Brier by this amount
+
 # color tuple format is (B, G, R)
 team_info = {
     'Anaheim Ducks': {'c1': (2, 76, 252), 'logo': images_folder + 'anaheim_ducks_logo.png', 'conference': 'Western', 'division': 'Pacific'},

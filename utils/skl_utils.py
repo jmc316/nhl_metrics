@@ -146,6 +146,7 @@ def model_train(data_df, feature_list, save_model=True):
                     'accuracy': accuracy_score(y_val, preds),
                     'auc': roc_auc_score(y_val, probs),
                     'log_loss': log_loss(y_val, probs),
+                    'baseline_log_loss': log_loss(y_val, np.full(len(y_val), y_train.mean()), labels=[0, 1]),
                     'brier': brier_score_loss(y_val, probs)
                 }
                 fold_results.append(fold_result)
@@ -154,7 +155,6 @@ def model_train(data_df, feature_list, save_model=True):
                 mlflow.log_metric("val_auc", fold_result['auc'], step=i)
                 mlflow.log_metric("val_accuracy", fold_result['accuracy'], step=i)
                 mlflow.log_metric("val_log_loss", fold_result['log_loss'], step=i)
-                mlflow.log_metric("val_brier", fold_result['brier'], step=i)
                 mlflow.log_metric("val_brier", fold_result['brier'], step=i)
                 mlflow.log_metric("val_n_train", fold_result['n_train'], step=i)
                 mlflow.log_metric("val_n_val", fold_result['n_val'], step=i)
@@ -168,8 +168,10 @@ def model_train(data_df, feature_list, save_model=True):
             tot_auc = (fold_results_df['auc'] * fold_results_df['n_val']).sum() / fold_results_df['n_val'].sum()
             tot_log_loss = (fold_results_df['log_loss'] * fold_results_df['n_val']).sum() / fold_results_df['n_val'].sum()
             tot_brier = (fold_results_df['brier'] * fold_results_df['n_val']).sum() / fold_results_df['n_val'].sum()
+            tot_baseline_log_loss = (fold_results_df['baseline_log_loss'] * fold_results_df['n_val']).sum() / fold_results_df['n_val'].sum()
             
             # log overall validation metrics to mlflow
+            mlflow.log_metric("val_tot_baseline_log_loss", tot_baseline_log_loss)
             mlflow.log_metric("val_tot_accuracy", tot_accuracy)
             mlflow.log_metric("val_tot_auc", tot_auc)
             mlflow.log_metric("val_tot_log_loss", tot_log_loss)
@@ -248,11 +250,16 @@ def model_train(data_df, feature_list, save_model=True):
                 skops_trusted_types=["sklearn.tree._tree.Tree"],
                 signature=signature,
                 input_example=X_log.head(5),
-                registered_model_name="skl_rf_model",
+                registered_model_name=cons.mlflow_model_name,
             )
 
-            # set the "champion" alias for the registered model version
-            MlflowClient().set_registered_model_alias("skl_rf_model", "champion", mlflow_info.registered_model_version)
+            # only promote the new version to champion if it passes the sanity check
+            promote, promote_reason = should_promote(tot_log_loss, tot_baseline_log_loss)
+            mlflow.set_tag("promoted", str(promote).lower())
+            mlflow.set_tag("promotion_reason", promote_reason)
+            if promote:
+                MlflowClient().set_registered_model_alias(cons.mlflow_model_name, cons.mlflow_champion_alias, mlflow_info.registered_model_version)
+            print(f'\nModel version {mlflow_info.registered_model_version} {"promoted to" if promote else "NOT promoted to"} {cons.mlflow_champion_alias}: {promote_reason}')
 
             # log final model parameters to mlflow
             mlflow.log_params(final_model.get_params())
@@ -260,6 +267,57 @@ def model_train(data_df, feature_list, save_model=True):
             mlflow.end_run()
 
     return final_model
+
+
+def get_champion_validation_metrics():
+    '''
+    Look up the validation metrics logged by the training run of the current champion model version.
+
+    Returns:
+    dict or None: The champion's 'version', 'val_tot_log_loss' and 'val_tot_brier' (None for any missing metric),
+        or None if no champion exists.
+    '''
+
+    client = MlflowClient()
+    try:
+        champion = client.get_model_version_by_alias(cons.mlflow_model_name, cons.mlflow_champion_alias)
+    except mlflow.exceptions.MlflowException:
+        return None
+
+    run_metrics = client.get_run(champion.run_id).data.metrics
+    return {
+        'version': champion.version,
+        'val_tot_log_loss': run_metrics.get('val_tot_log_loss'),
+        'val_tot_brier': run_metrics.get('val_tot_brier')
+    }
+
+
+def should_promote(new_log_loss, baseline_log_loss):
+    '''
+    Sanity check for promoting a newly trained model version to champion. Validation windows change as games are
+    added, so this blocks broken models rather than requiring each version to beat the last.
+
+    Parameters:
+    new_log_loss (float): The new version's weighted validation log loss.
+    baseline_log_loss (float): Validation log loss of always predicting the training home win rate.
+
+    Returns:
+    tuple: (promote (bool), reason (str))
+    '''
+
+    champion = get_champion_validation_metrics()
+    if champion is None:
+        return True, 'no existing champion'
+
+    if new_log_loss > baseline_log_loss:
+        return False, f'validation log loss {new_log_loss:.4f} is worse than the baseline {baseline_log_loss:.4f}'
+
+    champion_log_loss = champion['val_tot_log_loss']
+    if champion_log_loss is not None and new_log_loss > champion_log_loss * (1 + cons.promotion_max_log_loss_increase):
+        return False, (f'validation log loss {new_log_loss:.4f} is more than {cons.promotion_max_log_loss_increase:.0%} '
+                       f'worse than champion version {champion["version"]} ({champion_log_loss:.4f})')
+
+    return True, 'passed sanity check'
 
 
 def model_inference(data_df, feature_list, today_dt, rnd_prob=False, model=None):
@@ -280,7 +338,11 @@ def model_inference(data_df, feature_list, today_dt, rnd_prob=False, model=None)
     # if the model is not passed in, load it from the pkl file
     if not model:
         # model = pklLoad(cons.model_files_folder, cons.sklearn_model_filename)
-        model = mlflow.sklearn.load_model("models:/skl_rf_model@champion")
+        champion_version = MlflowClient().get_model_version_by_alias(cons.mlflow_model_name, cons.mlflow_champion_alias).version
+        model = mlflow.sklearn.load_model(f"models:/{cons.mlflow_model_name}/{champion_version}")
+
+        # remember the exact registered version so inference runs can record it (the champion alias moves)
+        model.mlflow_model_version = champion_version
 
     x_predict_df = data_df[data_df[cons.home_team_win_col].isna()][feature_list]
 
