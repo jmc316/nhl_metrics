@@ -1,7 +1,7 @@
 nhl-api-py==3.1.1
 pandas==3.0.0
 numpy==2.4.2
-scikit-learn==1.8.0
+scikit-learn==1.9.1
 opencv-python==4.13.0.92
 matplotlib==3.10.8
 shap==0.54.1
