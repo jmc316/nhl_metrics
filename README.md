@@ -71,7 +71,7 @@ For each predicted game, a SHAP waterfall chart is generated via `explain_predic
 
 ## Requirements
 
-- Python 3.10+ recommended
+- Python 3.12+ (required by the pinned `shap` release)
 - pip
 - Internet access (for live NHL API pulls)
 
@@ -212,6 +212,21 @@ after changing its environment. Do not share the key in chat or commit it.
 
 Run the offline ETL tests with `python -m unittest test_odds -v`. They do not
 call the live API or change the real odds CSV.
+
+## Continuous Integration
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every push and pull
+request to `main`:
+
+- **Lint:** `ruff check . --select E9,F63,F7,F82` (syntax errors and undefined names).
+- **Test:** on Python 3.12 and 3.13, installs `requirements.txt`, runs `pip check`,
+  byte-compiles the sources, and runs `pytest` once `test_*.py` files exist.
+
+Run the same checks locally with `pip install ruff pytest`, then
+`ruff check . --select E9,F63,F7,F82` and `python -m pytest`. Dependabot
+([.github/dependabot.yml](.github/dependabot.yml)) opens weekly PRs for pip and
+GitHub Actions updates. Consider requiring the CI checks via a branch protection
+rule on `main` (Settings > Branches).
 
 ## Main Outputs
 
