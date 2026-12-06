@@ -2,7 +2,7 @@ nhl-api-py==3.1.1
 pandas==3.1.2
 numpy==2.4.2
 scikit-learn==1.9.1
-opencv-python==4.13.0.92
+opencv-python==5.1.0.95
 matplotlib==3.10.8
 shap==0.54.1
 tabulate==0.9.0
