@@ -1,4 +1,4 @@
-nhl-api-py==3.1.1
+nhl-api-py==3.8.0
 pandas==3.1.2
 numpy==2.4.2
 scikit-learn==1.9.1
