@@ -14,6 +14,63 @@ from utils.file_utils import csvLoad, csvSave
 matplotlib.use('Agg')
 
 
+def add_kelly_columns(odds_data):
+    '''
+    Adds net odds, expected value, and full/half/quarter Kelly stake fractions to a data frame of predictions with
+    American odds. Only the side with the higher American odds (the underdog) is considered, and a stake fraction is
+    only set when that side has positive expected value.
+
+    Parameters:
+    odds_data (pd.DataFrame): Predictions with home/away American odds and home/away win probabilities.
+
+    Returns:
+    pd.DataFrame: The same data frame with the added columns.
+    '''
+
+    odds_data.loc[odds_data[cons.home_odds_col] > 0, cons.home_net_odds_col] = odds_data[cons.home_odds_col] / 100
+    odds_data.loc[odds_data[cons.home_odds_col] < 0, cons.home_net_odds_col] = 100 / abs(odds_data[cons.home_odds_col])
+    odds_data.loc[odds_data[cons.away_odds_col] > 0, cons.away_net_odds_col] = odds_data[cons.away_odds_col] / 100
+    odds_data.loc[odds_data[cons.away_odds_col] < 0, cons.away_net_odds_col] = 100 / abs(odds_data[cons.away_odds_col])
+    odds_data.loc[odds_data[cons.home_odds_col] > odds_data[cons.away_odds_col], cons.expected_value_col] = odds_data[cons.home_win_prob_col] * odds_data[cons.home_net_odds_col] - odds_data[cons.away_win_prob_col]
+    odds_data.loc[odds_data[cons.away_odds_col] > odds_data[cons.home_odds_col], cons.expected_value_col] = odds_data[cons.away_win_prob_col] * odds_data[cons.away_net_odds_col] - odds_data[cons.home_win_prob_col]
+
+    kelly_full_col = cons.kelly_per_col.format(size='full')
+    kelly_hlf_col = cons.kelly_per_col.format(size='hlf')
+    kelly_qtr_col = cons.kelly_per_col.format(size='qtr')
+    odds_data.loc[(odds_data[cons.home_odds_col] > odds_data[cons.away_odds_col]) &
+                  (odds_data[cons.expected_value_col] > 0), kelly_full_col] = (odds_data[cons.home_net_odds_col]*odds_data[cons.home_win_prob_col] - odds_data[cons.away_win_prob_col]) / odds_data[cons.home_net_odds_col]
+    odds_data.loc[(odds_data[cons.home_odds_col] < odds_data[cons.away_odds_col]) &
+                  (odds_data[cons.expected_value_col] > 0), kelly_full_col] = (odds_data[cons.away_net_odds_col]*odds_data[cons.away_win_prob_col] - odds_data[cons.home_win_prob_col]) / odds_data[cons.away_net_odds_col]
+    odds_data[kelly_qtr_col] = odds_data[kelly_full_col] / 4
+    odds_data[kelly_hlf_col] = odds_data[kelly_full_col] / 2
+
+    return odds_data
+
+
+def daily_bankrolls(odds_data, kelly_col, bankroll_init):
+    '''
+    Compounds a bankroll day by day, staking the Kelly fraction of the bankroll at the start of each day on each game.
+
+    Parameters:
+    odds_data (pd.DataFrame): Games with a game date, the stake multiplier, and the Kelly stake fraction column.
+    kelly_col (str): The Kelly stake fraction column to use.
+    bankroll_init (float): The starting bankroll.
+
+    Returns:
+    tuple: (dict mapping each game date to the bankroll at the start of that date, final bankroll)
+    '''
+
+    bankroll = bankroll_init
+    bankroll_by_date = {}
+    for game_date in sorted(odds_data[cons.game_date_col].unique()):
+        bankroll_by_date[game_date] = bankroll
+        day_mask = odds_data[cons.game_date_col] == game_date
+        day_stakes = bankroll * odds_data.loc[day_mask, kelly_col].fillna(0)
+        bankroll += (day_stakes * odds_data.loc[day_mask, cons.stake_multiplier_col]).sum()
+
+    return bankroll_by_date, bankroll
+
+
 def daily_probability(today_dt, date_since, season, display_graphic=True):
     '''
     Computes Kelly-criterion betting returns for all predicted games between date_since and today_dt.
@@ -63,23 +120,12 @@ def daily_probability(today_dt, date_since, season, display_graphic=True):
             else (row[cons.away_odds_col] if row[cons.cor_outcome_col] == 1 and row[cons.home_team_score_col] < row[cons.away_team_score_col]
                 else 0), axis=1)
 
-    # create value column
-    odds_data.loc[odds_data[cons.home_odds_col] > 0, cons.home_net_odds_col] = odds_data[cons.home_odds_col] / 100
-    odds_data.loc[odds_data[cons.home_odds_col] < 0, cons.home_net_odds_col] = 100 / abs(odds_data[cons.home_odds_col])
-    odds_data.loc[odds_data[cons.away_odds_col] > 0, cons.away_net_odds_col] = odds_data[cons.away_odds_col] / 100
-    odds_data.loc[odds_data[cons.away_odds_col] < 0, cons.away_net_odds_col] = 100 / abs(odds_data[cons.away_odds_col])
-    odds_data.loc[odds_data[cons.home_odds_col] > odds_data[cons.away_odds_col], cons.expected_value_col] = odds_data[cons.home_win_prob_col] * odds_data[cons.home_net_odds_col] - odds_data[cons.away_win_prob_col]
-    odds_data.loc[odds_data[cons.away_odds_col] > odds_data[cons.home_odds_col], cons.expected_value_col] = odds_data[cons.away_win_prob_col] * odds_data[cons.away_net_odds_col] - odds_data[cons.home_win_prob_col]
+    # create value column and Kelly stake fractions
+    odds_data = add_kelly_columns(odds_data)
 
     kelly_full_col = cons.kelly_per_col.format(size='full')
     kelly_hlf_col = cons.kelly_per_col.format(size='hlf')
     kelly_qtr_col = cons.kelly_per_col.format(size='qtr')
-    odds_data.loc[(odds_data[cons.home_odds_col] > odds_data[cons.away_odds_col]) &
-                  (odds_data[cons.expected_value_col] > 0), kelly_full_col] = (odds_data[cons.home_net_odds_col]*odds_data[cons.home_win_prob_col] - odds_data[cons.away_win_prob_col]) / odds_data[cons.home_net_odds_col]
-    odds_data.loc[(odds_data[cons.home_odds_col] < odds_data[cons.away_odds_col]) &
-                  (odds_data[cons.expected_value_col] > 0), kelly_full_col] = (odds_data[cons.away_net_odds_col]*odds_data[cons.away_win_prob_col] - odds_data[cons.home_win_prob_col]) / odds_data[cons.away_net_odds_col]
-    odds_data[kelly_qtr_col] = odds_data[kelly_full_col] / 4
-    odds_data[kelly_hlf_col] = odds_data[kelly_full_col] / 2
 
     # implement betting strategy here: track a compounding bankroll, wagering kellyStake_full% of the
     # bankroll on each game, where a day's bankroll reflects the prior day's wins/losses
@@ -92,23 +138,9 @@ def daily_probability(today_dt, date_since, season, display_graphic=True):
     odds_data.loc[odds_data[kelly_full_col].isna(), cons.stake_multiplier_col] = 0.0
 
     bankroll_init = 100.0
-    bankroll_full = bankroll_init
-    bankroll_hlf = bankroll_init
-    bankroll_qtr = bankroll_init
-    bankroll_full_by_date = {}
-    bankroll_hlf_by_date = {}
-    bankroll_qtr_by_date = {}
-    for game_date in sorted(odds_data[cons.game_date_col].unique()):
-        bankroll_full_by_date[game_date] = bankroll_full
-        bankroll_hlf_by_date[game_date] = bankroll_hlf
-        bankroll_qtr_by_date[game_date] = bankroll_qtr
-        day_mask = odds_data[cons.game_date_col] == game_date
-        day_full_stakes = 100 * bankroll_full * odds_data.loc[day_mask, kelly_full_col].fillna(0) / 100
-        bankroll_full += (day_full_stakes * odds_data.loc[day_mask, cons.stake_multiplier_col]).sum()
-        day_hlf_stakes = 100 * bankroll_hlf * odds_data.loc[day_mask, kelly_hlf_col].fillna(0) / 100
-        bankroll_hlf += (day_hlf_stakes * odds_data.loc[day_mask, cons.stake_multiplier_col]).sum()
-        day_qtr_stakes = 100 * bankroll_qtr * odds_data.loc[day_mask, kelly_qtr_col].fillna(0) / 100
-        bankroll_qtr += (day_qtr_stakes * odds_data.loc[day_mask, cons.stake_multiplier_col]).sum()
+    bankroll_full_by_date, _ = daily_bankrolls(odds_data, kelly_full_col, bankroll_init)
+    bankroll_hlf_by_date, _ = daily_bankrolls(odds_data, kelly_hlf_col, bankroll_init)
+    bankroll_qtr_by_date, _ = daily_bankrolls(odds_data, kelly_qtr_col, bankroll_init)
 
     bankroll_full_col = f'{cons.bankroll_col}_full'
     bankroll_hlf_col = f'{cons.bankroll_col}_hlf'
@@ -243,23 +275,12 @@ def new_pred_disp(pred_df, today_dt, half_kelly_bankroll, qtr_kelly_bankroll):
     # get games for the next prediction date
     fut_odds_data = fut_odds_data.loc[pd.notna(fut_odds_data['homeTeamOdds']) & pd.isna(fut_odds_data['homeTeamScore'])]
 
-    # create value column
-    fut_odds_data.loc[fut_odds_data[cons.home_odds_col] > 0, cons.home_net_odds_col] = fut_odds_data[cons.home_odds_col] / 100
-    fut_odds_data.loc[fut_odds_data[cons.home_odds_col] < 0, cons.home_net_odds_col] = 100 / abs(fut_odds_data[cons.home_odds_col])
-    fut_odds_data.loc[fut_odds_data[cons.away_odds_col] > 0, cons.away_net_odds_col] = fut_odds_data[cons.away_odds_col] / 100
-    fut_odds_data.loc[fut_odds_data[cons.away_odds_col] < 0, cons.away_net_odds_col] = 100 / abs(fut_odds_data[cons.away_odds_col])
-    fut_odds_data.loc[fut_odds_data[cons.home_odds_col] > fut_odds_data[cons.away_odds_col], cons.expected_value_col] = fut_odds_data[cons.home_win_prob_col] * fut_odds_data[cons.home_net_odds_col] - fut_odds_data[cons.away_win_prob_col]
-    fut_odds_data.loc[fut_odds_data[cons.away_odds_col] > fut_odds_data[cons.home_odds_col], cons.expected_value_col] = fut_odds_data[cons.away_win_prob_col] * fut_odds_data[cons.away_net_odds_col] - fut_odds_data[cons.home_win_prob_col]
+    # create value column and Kelly stake fractions
+    fut_odds_data = add_kelly_columns(fut_odds_data)
 
     kelly_full_col = cons.kelly_per_col.format(size='full')
     kelly_hlf_col = cons.kelly_per_col.format(size='hlf')
     kelly_qtr_col = cons.kelly_per_col.format(size='qtr')
-    fut_odds_data.loc[(fut_odds_data[cons.home_odds_col] > fut_odds_data[cons.away_odds_col]) &
-                    (fut_odds_data[cons.expected_value_col] > 0), kelly_full_col] = (fut_odds_data[cons.home_net_odds_col]*fut_odds_data[cons.home_win_prob_col] - fut_odds_data[cons.away_win_prob_col]) / fut_odds_data[cons.home_net_odds_col]
-    fut_odds_data.loc[(fut_odds_data[cons.home_odds_col] < fut_odds_data[cons.away_odds_col]) &
-                    (fut_odds_data[cons.expected_value_col] > 0), kelly_full_col] = (fut_odds_data[cons.away_net_odds_col]*fut_odds_data[cons.away_win_prob_col] - fut_odds_data[cons.home_win_prob_col]) / fut_odds_data[cons.away_net_odds_col]
-    fut_odds_data[kelly_qtr_col] = fut_odds_data[kelly_full_col] / 4
-    fut_odds_data[kelly_hlf_col] = fut_odds_data[kelly_full_col] / 2
 
     fut_odds_data = fut_odds_data.loc[fut_odds_data[cons.expected_value_col] > 0]
 
@@ -268,12 +289,13 @@ def new_pred_disp(pred_df, today_dt, half_kelly_bankroll, qtr_kelly_bankroll):
     else:
         print(f'Recommended plays for {today_dt}:')
         for _, row in fut_odds_data.iterrows():
-            if row[cons.home_win_prob_col] > row[cons.away_win_prob_col]:
+            # the stake is sized for the higher-odds side, so that is the side to display
+            if row[cons.home_odds_col] > row[cons.away_odds_col]:
                 odds_str = f"{row[cons.home_odds_col]:.0f}" if row[cons.home_odds_col] < 0 else f"+{row[cons.home_odds_col]:.0f}"
                 print(f"{row[cons.away_team_name_col]} at {row[cons.home_team_name_col].upper()} ({odds_str})")
                 print(f"\tModel Prediction: {row[cons.home_win_prob_col]:.2f}; Value: {row[cons.expected_value_col]:.2f}")
                 print(f"\tHalf Kelly: {row[kelly_hlf_col]*half_kelly_bankroll:.2f} units; Quarter Kelly: {row[kelly_qtr_col]*qtr_kelly_bankroll:.2f}\n")
-            if row[cons.away_win_prob_col] > row[cons.home_win_prob_col]:
+            else:
                 odds_str = f"{row[cons.away_odds_col]:.0f}" if row[cons.away_odds_col] < 0 else f"+{row[cons.away_odds_col]:.0f}"
                 print(f"{row[cons.away_team_name_col].upper()} ({odds_str}) at {row[cons.home_team_name_col]}")
                 print(f"\tModel Prediction: {row[cons.away_win_prob_col]:.2f}; Value: {row[cons.expected_value_col]:.2f}")

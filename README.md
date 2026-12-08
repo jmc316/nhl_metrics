@@ -170,14 +170,21 @@ prediction run (see [pred_returns.py](pred_returns.py)). Only the free `h2h`
 
 ### Configuration
 
-The endpoint URL, API key, and sportsbook are set in [constants.py](constants.py)
-(`odds_url`, `odds_api_key`, `odds_book`). They are not read from environment
-variables. [odds.py](odds.py) has no command-line entry point, so there is no
-odds-only command; run a schedule update to refresh odds.
+The endpoint URL and sportsbook are set in [constants.py](constants.py) (`odds_url`,
+`odds_book`). The API key is read from the `ODDS_API_KEY` environment variable
+(`odds_api_key`) and must never be committed. [odds.py](odds.py) has no
+command-line entry point, so there is no odds-only command; run a schedule update
+to refresh odds.
 
 1. Get a free API key at <https://the-odds-api.com/#get-access> (500 credits/month).
-2. Set `odds_api_key` in `constants.py`. Avoid committing a personal key to a
-   public repository.
+2. Set the key in your environment, for example in PowerShell for the current session:
+
+   ```powershell
+   $env:ODDS_API_KEY = '<your API key>'
+   ```
+
+   To persist it, add `ODDS_API_KEY` under Windows Environment Variables and restart
+   any terminal or editor that launches the app.
 3. DraftKings is the default sportsbook. To change it, set `odds_book` to a
    [bookmaker slug](https://the-odds-api.com/sports-odds-data/bookmaker-apis.html).
    Both prices always come from the same bookmaker and two-way `h2h` market
@@ -203,6 +210,7 @@ credit count is printed after each successful request.
   (non-numeric or between -100 and 100), raises an error.
 - The last saved pregame price is **not guaranteed to be the closing line**.
   This integration cannot backfill missed games or historical closing odds.
+- Without `ODDS_API_KEY`, the schedule update prints a warning and keeps the saved odds.
 - Request, HTTP, JSON, and validation errors stop the schedule update. Odds are
   refreshed before the season schedule CSVs are saved, so resolve the error and rerun.
   There are no automatic retries.
@@ -215,6 +223,9 @@ request to `main`:
 - **Lint:** `ruff check . --select E9,F63,F7,F82` (syntax errors and undefined names).
 - **Test:** on Python 3.12 and 3.13, installs `requirements.txt`, runs `pip check`,
   byte-compiles the sources, and runs `pytest` once `test_*.py` files exist.
+
+Run the unit tests with `pip install pytest` then `python -m pytest`. They live in
+[tests/](tests) and never call the live NHL or Odds APIs or touch real data files.
 
 Run the same checks locally with `pip install ruff pytest`, then
 `ruff check . --select E9,F63,F7,F82` and `python -m pytest`. Dependabot
