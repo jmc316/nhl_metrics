@@ -3,9 +3,9 @@ pandas==3.1.2
 numpy==2.4.2
 scikit-learn==1.9.1
 opencv-python==5.1.0.95
-matplotlib==3.10.8
+matplotlib==3.11.2
 shap==0.54.1
 tabulate==0.10.0
-geopy==2.4.1
+geopy==2.5.0
 requests==2.33.1
 mlflow==3.18.0
