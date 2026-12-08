@@ -8,17 +8,17 @@ def main():
     print('\n--- UPDATING SCHEDULE ---')
     sched_update()
 
-    print('\n--- UPDATING FEATURES ---')
-    feat_update(save_feat_data=True, verbose=True)
+    # print('\n--- UPDATING FEATURES ---')
+    # feat_update(save_feat_data=True, verbose=True)
 
-    print('\n--- TRAINING MODEL ---')
-    train_model()
+    # print('\n--- TRAINING MODEL ---')
+    # train_model()
 
-    print('\n--- YESTERDAY\'S PREDICTIONS ---')
-    historic_predict(today_dt=dt.strftime(dt.today() - timedelta(days=1), '%Y-%m-%d'))
+    # print('\n--- YESTERDAY\'S PREDICTIONS ---')
+    # historic_predict(today_dt=dt.strftime(dt.today() - timedelta(days=1), '%Y-%m-%d'))
 
-    print('\n--- TODAY\'S PREDICTIONS ---')
-    todate_predict()
+    # print('\n--- TODAY\'S PREDICTIONS ---')
+    # todate_predict()
 
 
 if __name__ == '__main__':

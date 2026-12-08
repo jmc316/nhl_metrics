@@ -1,3 +1,5 @@
+import os
+
 playoff_sched_format = [0, 2, 5, 7, 10, 12, 15]
 final_sched_format = [0, 3, 6, 9, 12, 15, 18]
 playoff_round_buffer = 2
@@ -189,7 +191,7 @@ goalie_feat_windows = [3] #, 15, 'Season']
 goalie_feat_windows_2 = [7] # [1, 3, 5, 7, 9, 11, 13, 14, 'Season']
 goalie_feat_prefixes = [None, 'ev', 'pp', 'sh']
 odds_url = 'https://api.the-odds-api.com/v4/sports/icehockey_nhl/odds/'
-odds_api_key = '2e852f35033b46fc77c0247ad36c9d96' # https://the-odds-api.com/#get-access
+odds_api_key = os.environ.get('ODDS_API_KEY') # https://the-odds-api.com/#get-access; never hardcode the key
 odds_book = 'draftkings'
 
 tiebreaker_cols = [total_points_col, points_percentage_col, total_reg_wins_col, total_reg_ot_wins_col,
