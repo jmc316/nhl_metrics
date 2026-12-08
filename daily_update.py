@@ -5,11 +5,11 @@ from trn_inf import train_model, historic_predict, todate_predict
 
 
 def main():
-    # print('\n--- UPDATING SCHEDULE ---')
-    # sched_update()
+    print('\n--- UPDATING SCHEDULE ---')
+    sched_update()
 
-    # print('\n--- UPDATING FEATURES ---')
-    # feat_update(save_feat_data=True, verbose=True)
+    print('\n--- UPDATING FEATURES ---')
+    feat_update(save_feat_data=True, verbose=True)
 
     print('\n--- TRAINING MODEL ---')
     train_model()

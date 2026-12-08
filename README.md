@@ -23,10 +23,14 @@ The project pulls schedule and standings data from the NHL API, engineers team p
   - seed outcomes
   - reaching later rounds
   - winning the Stanley Cup
+- Refreshes upcoming moneylines from The Odds API and tracks simulated Kelly-criterion betting returns against the model's predictions.
+- Tracks model versions and live prediction accuracy with MLflow (see [Model Versioning And Monitoring](#model-versioning-and-monitoring)).
 - Provides a terminal UI for:
-  - updating current or historical as-of-date predictions
+  - updating schedule and feature data
+  - training the model
+  - running current, historical, or date-range predictions
   - running playoff probability simulations
-  - reviewing model accuracy summaries
+- Provides `daily_update.py` to run the full pipeline (schedule, features, training, predictions) without prompts.
 
 ![Playoff Probabilities](images/sample_playoff_tree.png)
 
@@ -92,9 +96,23 @@ Start from main.py, which launches the terminal UI:
 python main.py
 ```
 
-Then follow terminal prompts:
-  - Update Predictions (to-date or historical as-of date)
-  - Playoff Spot Probability (simulation count n)
+The menu offers:
+  1. Update Schedule Data (pulls results and future games from the NHL API and refreshes odds)
+  2. Update Feature Data
+  3. Train Model (walk-forward validation, final fit, MLflow logging and registration)
+  4. Run Inference:
+     - Update to-date predictions
+     - Update historic predictions (as-of date)
+     - Update a range of historic predictions (start and end dates)
+  5. Playoff Spot Probability (to-date or as-of date; prompts for simulation count n)
+  6. Exit
+
+To run the whole pipeline without the menu (schedule update, feature update, model
+training, yesterday's predictions, then today's predictions):
+
+```bash
+python daily_update.py
+```
 
 ### MLflow Dashboard
 
@@ -142,76 +160,52 @@ MlflowClient().set_registered_model_alias("skl_rf_model", "champion", <version>)
 
 ## Automatic Odds Updates (Free)
 
-The schedule update also refreshes upcoming NHL moneylines from
-[The Odds API](https://the-odds-api.com/) when `ODDS_API_KEY` is configured.
-The existing CSV schema in `util_data/all_time_schedule_odds.csv` is unchanged.
-No paid or historical endpoints are used.
+Every schedule update (menu option 1 or `daily_update.py`) also refreshes upcoming
+NHL moneylines from [The Odds API](https://the-odds-api.com/) and writes them to
+`util_data/all_time_schedule_odds.csv` (`update_odds_file()` in [odds.py](odds.py),
+called from `sched_update()` in [schedule.py](schedule.py)). The saved odds feed the
+Kelly-criterion returns tracking and the per-game bet sizing printed with each
+prediction run (see [pred_returns.py](pred_returns.py)). Only the free `h2h`
+(moneyline) endpoint is used; no historical odds are pulled.
 
-1. Sign up for a free API key (currently 500 credits/month).
-2. Set the key in PowerShell, then run either the full daily pipeline or the
-   lightweight odds-only refresh from the project root:
+### Configuration
 
-   ```powershell
-   $env:ODDS_API_KEY = '<your API key>'
-   python odds.py
-   # Or refresh schedules, odds, features and predictions:
-   python daily_update.py
-   ```
+The endpoint URL, API key, and sportsbook are set in [constants.py](constants.py)
+(`odds_url`, `odds_api_key`, `odds_book`). They are not read from environment
+variables. [odds.py](odds.py) has no command-line entry point, so there is no
+odds-only command; run a schedule update to refresh odds.
 
-The odds-only command uses the schedule already in the CSV; run the schedule
-update first if the file does not exist or games have been rescheduled. The
-standalone command resolves the CSV relative to the project, not the shell's
-working directory.
+1. Get a free API key at <https://the-odds-api.com/#get-access> (500 credits/month).
+2. Set `odds_api_key` in `constants.py`. Avoid committing a personal key to a
+   public repository.
+3. DraftKings is the default sportsbook. To change it, set `odds_book` to a
+   [bookmaker slug](https://the-odds-api.com/sports-odds-data/bookmaker-apis.html).
+   Both prices always come from the same bookmaker and two-way `h2h` market
+   (full-game winner, including overtime and shootout). Keep the bookmaker
+   consistent over time: existing prices are preserved and the CSV does not
+   record their source.
 
-DraftKings is the default sportsbook. Set `ODDS_API_BOOKMAKER` to a single
-[bookmaker slug](https://the-odds-api.com/sports-odds-data/bookmaker-apis.html)
-to choose another supported book. Both prices always come from the same
-bookmaker and two-way `h2h` market (full-game winner, including overtime and
-shootout); no alternative book or regulation-only market is substituted.
-Keep the bookmaker consistent over time: existing manual/historical prices
-are preserved, and the CSV does not record their source.
-
-Each run makes one bulk request for all available NHL games, costing one
-credit for one market and one bookmaker, not one credit per game. Four
-refreshes daily cost up to 124 credits in a 31-day month. Full schedule updates
-also make this request, so include them in your budget. The remaining credit
-count is printed after each successful request.
+Each refresh makes one bulk request for all available NHL games, costing one
+credit for one market and one bookmaker, not one credit per game. The remaining
+credit count is printed after each successful request.
 
 ### Behavior and Limitations
 
 - Events are matched to NHL `gameId` using normalized home/away names and the
-  Eastern game date. Ambiguous or duplicate matches fail instead of guessing.
-- Only games with future start times and no recorded results are refreshed.
+  Eastern game date. Ambiguous or duplicate matches raise an error instead of guessing.
+- Only games that start from the beginning of the current UTC day through about
+  30 hours later, have a future start time, and have no recorded result are refreshed.
   Live and completed games retain their saved pregame prices.
-- A missing bookmaker, incomplete moneyline, or unmatched event is reported;
-  existing values are retained. Games not yet offered remain blank.
+- An event with no matching scheduled game, a missing bookmaker or moneyline, or an
+  incomplete two-way moneyline is reported and skipped; existing values are retained.
+  Games not yet offered remain blank.
+- A quote timestamped at or after the game start, or an invalid American price
+  (non-numeric or between -100 and 100), raises an error.
 - The last saved pregame price is **not guaranteed to be the closing line**.
   This integration cannot backfill missed games or historical closing odds.
-- Without a key, schedule updates warn and preserve saved odds; the standalone
-  odds command requires a key. HTTP, validation and file-write failures stop
-  the update. The existing CSV is replaced atomically only after success.
-- A failed odds fetch stops the full pipeline before updated schedule files
-  are saved; resolve the error and rerun. No automatic retries consume credits.
-
-### Scheduling on Windows
-
-Use Windows Task Scheduler to run `odds.py` a few times daily without retraining:
-
-- **Program/script:** the full path to your Python executable
-  (`python -c "import sys; print(sys.executable)"`).
-- **Arguments:** `"C:\Users\JCarl\Desktop\nhl_metrics\odds.py"`.
-- **Start in:** `C:\Users\JCarl\Desktop\nhl_metrics`.
-- Set the desired daily triggers and select **Do not start a new instance**
-  if the task is already running. Avoid overlap with the full daily update.
-
-The scheduled task's Windows account must have `ODDS_API_KEY` in its persistent
-user environment; `$env:ODDS_API_KEY` above only sets it for the current shell.
-Configure it locally through Windows Environment Variables, not in source code,
-task arguments, or committed files. Restart the task's launching process/session
-after changing its environment. Do not share the key in chat or commit it.
-
-Run the offline ETL tests with `python -m unittest test_odds -v`. They do not
-call the live API or change the real odds CSV.
+- Request, HTTP, JSON, and validation errors stop the schedule update. Odds are
+  refreshed before the season schedule CSVs are saved, so resolve the error and rerun.
+  There are no automatic retries.
 
 ## Continuous Integration
 
@@ -235,9 +229,12 @@ Generated files are saved under dated folders in output/season_predictions/{date
 - regularseason_predictions_{date}.csv
 - regularseason_standings_{date}.csv
 - playoff_tree_predictions_{date}.csv
-- skl_rf_model_features.txt
+- {season}_playoff_tree_{date}.png (predicted playoff bracket)
+- prediction_returns_{date_since}_to_{date}.csv and .png (Kelly-criterion betting returns and cumulative bankroll chart)
 - shap_{home}_{away}_{date}.png (per-game SHAP explanation charts)
-- simulation probability outputs (when requested)
+- season_results_probabilities_{date}_n{n}.csv and {season}_playoff_probability_{date}_n{n}.png (when playoff spot probabilities are requested)
+
+Trained models are stored in the MLflow registry (`mlflow.db`, `mlruns/`), not as standalone files.
 
 ## Data And API
 
@@ -247,15 +244,27 @@ Generated files are saved under dated folders in output/season_predictions/{date
 ## Project Structure (Key Files)
 
 - main.py: terminal entry point
-- predict.py: direct prediction pipeline execution
+- daily_update.py: non-interactive full pipeline (schedule, features, training, predictions)
+- trn_inf.py: training and inference workflows behind the menu, including MLflow logging
+- predict.py: season prediction and playoff spot simulation functions
+- schedule.py: schedule/results updates (also triggers the odds refresh)
+- odds.py: The Odds API moneyline refresh
+- pred_returns.py: Kelly-criterion returns tracking and bet sizing
+- analyze.py: prediction accuracy, live performance metrics, and alerts
+- start_goalie.py: starting goalie prediction
+- constants.py: shared column names, paths, thresholds, and odds settings
 - postseason/: playoff series and bracket simulation logic (playoffs.py, playoff_matchup.py)
 - comp_vision/: OpenCV image rendering (final standings, playoff tree, playoff probability)
 - features/features.py: feature engineering orchestration (see also features/feat_*.py)
-- utils/skl_utils.py: model training, inference, and SHAP explanation
+- utils/skl_utils.py: model training, inference, MLflow promotion, and SHAP explanation
+- utils/: shared file, NHL, and player-feature helpers
+- param_tuning/: hyperparameter and player-value grid search scripts
 - nhl_client.py: NHL API access
+- indiv_create_player_database.py, indiv_geolocate.py: one-off data backfill scripts (player database, venue geolocation)
+- util_data/: static reference data (odds history, venue geolocations)
 
 ## Notes
 
 - First runs can take longer because schedule data, features, and models are generated and cached to output/.
 - Prediction artifacts are written to dated folders under output/season_predictions/.
-- To run the prediction pipeline directly (without UI), execute predict.py.
+- To run the pipeline without the UI, execute daily_update.py.
