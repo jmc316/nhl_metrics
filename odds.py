@@ -117,6 +117,11 @@ def refresh_odds(odds_df):
     None: The function updates the odds_df in place with the latest odds data.
     '''
 
+    # without a key, keep the saved odds rather than failing the schedule update
+    if not cons.odds_api_key:
+        print('WARNING: ODDS_API_KEY is not set; skipping odds refresh and keeping saved odds.')
+        return odds_df
+
     # get the events from the Odds API
     events = fetch_odds(cons.odds_api_key, cons.odds_book)
 
