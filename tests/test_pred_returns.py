@@ -1,0 +1,143 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+import constants as cons
+import pred_returns as pr
+
+KELLY_FULL = cons.kelly_per_col.format(size='full')
+KELLY_HLF = cons.kelly_per_col.format(size='hlf')
+KELLY_QTR = cons.kelly_per_col.format(size='qtr')
+
+
+def _bets(rows):
+    return pd.DataFrame(rows, columns=[cons.home_odds_col, cons.away_odds_col, cons.home_win_prob_col, cons.away_win_prob_col])
+
+
+def test_home_underdog_with_edge_gets_kelly_stake():
+    out = pr.add_kelly_columns(_bets([(150, -180, 0.5, 0.5)]))
+    row = out.iloc[0]
+    assert row[cons.home_net_odds_col] == pytest.approx(1.5)
+    assert row[cons.away_net_odds_col] == pytest.approx(100 / 180)
+    assert row[cons.expected_value_col] == pytest.approx(0.25)
+    assert row[KELLY_FULL] == pytest.approx(0.25 / 1.5)
+    assert row[KELLY_HLF] == pytest.approx(row[KELLY_FULL] / 2)
+    assert row[KELLY_QTR] == pytest.approx(row[KELLY_FULL] / 4)
+
+
+def test_away_underdog_with_edge_gets_kelly_stake():
+    out = pr.add_kelly_columns(_bets([(-200, 170, 0.6, 0.4)]))
+    row = out.iloc[0]
+    assert row[cons.expected_value_col] == pytest.approx(0.4 * 1.7 - 0.6)
+    assert row[KELLY_FULL] == pytest.approx((1.7 * 0.4 - 0.6) / 1.7)
+
+
+def test_no_stake_when_expected_value_is_not_positive():
+    out = pr.add_kelly_columns(_bets([(120, -140, 0.4, 0.6)]))
+    assert out.loc[0, cons.expected_value_col] < 0
+    assert pd.isna(out.loc[0, KELLY_FULL])
+    assert pd.isna(out.loc[0, KELLY_QTR])
+
+
+def test_no_stake_when_odds_are_equal():
+    out = pr.add_kelly_columns(_bets([(-110, -110, 0.7, 0.3)]))
+    assert pd.isna(out.loc[0, cons.expected_value_col])
+    assert pd.isna(out.loc[0, KELLY_FULL])
+
+
+def test_stake_fraction_is_never_above_one_for_positive_edge():
+    out = pr.add_kelly_columns(_bets([(300, -400, 0.9, 0.1), (-400, 300, 0.1, 0.9)]))
+    assert (out[KELLY_FULL].dropna().between(0, 1)).all()
+
+
+def _days(rows):
+    return pd.DataFrame(rows, columns=[cons.game_date_col, KELLY_FULL, cons.stake_multiplier_col])
+
+
+def test_bankroll_compounds_day_by_day():
+    day1, day2 = pd.Timestamp('2026-01-01').date(), pd.Timestamp('2026-01-02').date()
+    df = _days([(day1, 0.1, 1.5), (day2, 0.2, -1.0)])
+
+    by_date, final = pr.daily_bankrolls(df, KELLY_FULL, 100.0)
+
+    assert by_date == {day1: 100.0, day2: pytest.approx(115.0)}
+    assert final == pytest.approx(115.0 - 115.0 * 0.2)
+
+
+def test_bankroll_unchanged_by_days_without_bets():
+    day1, day2 = pd.Timestamp('2026-01-01').date(), pd.Timestamp('2026-01-02').date()
+    df = _days([(day1, np.nan, 0.0), (day2, 0.1, 2.0)])
+
+    by_date, final = pr.daily_bankrolls(df, KELLY_FULL, 100.0)
+
+    assert by_date[day2] == 100.0
+    assert final == pytest.approx(120.0)
+
+
+def test_same_day_games_stake_from_the_same_starting_bankroll():
+    day = pd.Timestamp('2026-01-01').date()
+    df = _days([(day, 0.1, 1.0), (day, 0.1, -1.0)])
+
+    _, final = pr.daily_bankrolls(df, KELLY_FULL, 100.0)
+
+    assert final == pytest.approx(100.0)
+
+
+def _upcoming(odds_rows, probs):
+    names = [('Boston Bruins', 'Montreal Canadiens')]
+    pred = pd.DataFrame({
+        cons.game_id_col: [1],
+        cons.home_team_name_col: [names[0][1]],
+        cons.away_team_name_col: [names[0][0]],
+        cons.home_win_prob_col: [probs[0]],
+        cons.away_win_prob_col: [probs[1]],
+        cons.home_team_score_col: [np.nan],
+    })
+    odds_df = pred[[cons.game_id_col, cons.home_team_name_col, cons.away_team_name_col]].copy()
+    odds_df[cons.home_odds_col] = [odds_rows[0]]
+    odds_df[cons.away_odds_col] = [odds_rows[1]]
+    return pred, odds_df
+
+
+def test_new_pred_disp_recommends_positive_value_play(monkeypatch, capsys):
+    pred, odds_df = _upcoming((150, -180), (0.55, 0.45))
+    monkeypatch.setattr(pr, 'csvLoad', lambda *a, **k: odds_df)
+
+    pr.new_pred_disp(pred, '2026-01-01', 100.0, 100.0)
+
+    out = capsys.readouterr().out
+    assert 'Recommended plays for 2026-01-01' in out
+    assert 'Boston Bruins at MONTREAL CANADIENS (+150)' in out
+    assert 'Half Kelly: 12.50 units; Quarter Kelly: 6.25' in out
+
+
+def test_new_pred_disp_shows_the_underdog_side_that_the_stake_is_sized_for(monkeypatch, capsys):
+    # model likes the home favorite (62%), but the bet is on the +245 away underdog
+    pred, odds_df = _upcoming((-305, 245), (0.624, 0.376))
+    monkeypatch.setattr(pr, 'csvLoad', lambda *a, **k: odds_df)
+
+    pr.new_pred_disp(pred, '2026-01-01', 100.0, 100.0)
+
+    out = capsys.readouterr().out
+    assert 'BOSTON BRUINS (+245) at Montreal Canadiens' in out
+    assert 'MONTREAL CANADIENS (-305)' not in out
+    assert 'Model Prediction: 0.38' in out
+    assert 'Half Kelly: 6.07 units' in out
+
+
+def test_new_pred_disp_shows_play_when_model_probabilities_tie(monkeypatch, capsys):
+    pred, odds_df = _upcoming((150, -180), (0.5, 0.5))
+    monkeypatch.setattr(pr, 'csvLoad', lambda *a, **k: odds_df)
+
+    pr.new_pred_disp(pred, '2026-01-01', 100.0, 100.0)
+
+    assert 'Boston Bruins at MONTREAL CANADIENS (+150)' in capsys.readouterr().out
+
+
+def test_new_pred_disp_reports_no_plays_without_edge(monkeypatch, capsys):
+    pred, odds_df = _upcoming((120, -140), (0.4, 0.6))
+    monkeypatch.setattr(pr, 'csvLoad', lambda *a, **k: odds_df)
+
+    pr.new_pred_disp(pred, '2026-01-01', 100.0, 100.0)
+
+    assert 'No recommended plays for 2026-01-01' in capsys.readouterr().out

@@ -224,6 +224,9 @@ request to `main`:
 - **Test:** on Python 3.12 and 3.13, installs `requirements.txt`, runs `pip check`,
   byte-compiles the sources, and runs `pytest` once `test_*.py` files exist.
 
+Run the unit tests with `pip install pytest` then `python -m pytest`. They live in
+[tests/](tests) and never call the live NHL or Odds APIs or touch real data files.
+
 Run the same checks locally with `pip install ruff pytest`, then
 `ruff check . --select E9,F63,F7,F82` and `python -m pytest`. Dependabot
 ([.github/dependabot.yml](.github/dependabot.yml)) opens weekly PRs for pip and
