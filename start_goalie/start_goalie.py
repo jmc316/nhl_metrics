@@ -1,5 +1,7 @@
 import pandas as pd
 import constants as cons
+import nhl_client as nhlc
+import start_goalie.start_goalie_feats as sgf
 from nhl_client import get_team_goalies
 
 
@@ -88,6 +90,61 @@ def predict_starting_goalies_simple(sched_df, player_df, season_type, term_out=T
         sched_df.loc[(sched_df[cons.last_period_col].isna()) & (sched_df[cons.away_team_name_col] == team_name), 'away_goalie_name'] = top_goalie['goalie_name']
 
     return sched_df
+
+
+def predict_starting_goalies(sched_df):
+    '''
+    Predicts the starting goalies for each team based on the provided set of starting goalies and player data.
+
+    Parameters:
+    sched_df (pd.DataFrame): The DataFrame containing the schedule data.
+
+    Returns:
+    sched_df (pd.DataFrame): The updated schedule DataFrame with predicted starting goalies.
+    '''
+
+    # if there are any NULL start times, fill them with the timezone converted UTC start time
+    if sched_df[cons.starttime_est_col].isna().any():
+        sched_df[cons.starttime_est_col] = sched_df[cons.starttime_utc_col].dt.tz_convert(cons.est_tz).dt.tz_localize(None)
+
+    # create base per-game starting goalie df
+    base_cols = [cons.game_id_col, cons.season_name_col, cons.game_type_col, cons.starttime_est_col]
+    home_df = sched_df[base_cols].assign(
+        teamName=sched_df[cons.home_team_name_col],
+        opp=sched_df[cons.away_team_name_col],
+        is_home=1,
+        starter_id=sched_df[cons.home_goalie_id_col],
+        starter_name=sched_df[cons.home_goalie_name_col],
+        toi=sched_df[cons.home_toi_secs_col],
+        sa=sched_df[cons.home_tot_shots_against_col],
+        saves=sched_df[cons.home_tot_saves_col],
+        ga=sched_df[cons.home_tot_goals_against_col],
+        decision=sched_df[cons.home_decision_col]
+        )
+    away_df = sched_df[base_cols].assign(
+        teamName=sched_df[cons.away_team_name_col],
+        opp=sched_df[cons.home_team_name_col],
+        is_home=0,
+        starter_id=sched_df[cons.away_goalie_id_col],
+        starter_name=sched_df[cons.away_goalie_name_col],
+        toi=sched_df[cons.away_toi_secs_col],
+        sa=sched_df[cons.away_tot_shots_against_col],
+        saves=sched_df[cons.away_tot_saves_col],
+        ga=sched_df[cons.away_tot_goals_against_col],
+        decision=sched_df[cons.away_decision_col]
+    )
+    start_goalie_df = pd.concat([home_df, away_df]).sort_values([cons.team_name_col, cons.starttime_est_col]).reset_index(drop=True)
+
+    # get the current rostered goalies for each team
+    print('Fetching current rostered goalies...')
+    team_goalies_dict = {}
+    for team in nhlc.nhl_client.teams.teams():
+        goalies = nhlc.nhl_client.teams.team_roster(team_abbr=team['abbr'], season=cons.cur_season_name)['goalies']
+        team_goalies_dict[team['abbr']] = [goalie['id'] for goalie in goalies]
+
+    start_goalie_df = sgf.add_features(start_goalie_df, team_goalies_dict)
+
+    return start_goalie_df
 
 
 def create_starting_goalie_data(sched_df):

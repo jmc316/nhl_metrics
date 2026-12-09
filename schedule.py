@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from odds import update_odds_file
 from datetime import datetime as dt
 from utils.file_utils import csvLoad, csvSave
-from start_goalie import predict_starting_goalies_simple
+from start_goalie.start_goalie import predict_starting_goalies_simple
 
 
 def sched_update():
