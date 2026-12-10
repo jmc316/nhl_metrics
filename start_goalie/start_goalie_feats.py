@@ -39,21 +39,34 @@ def add_possible_starters(start_goalie_df, team_goalies_dict):
 
     start_goalie_df = start_goalie_df.sort_values([team_col, time_col], kind='stable').reset_index(drop=True)
     start_goalie_df[cons.start_goalie_label_col] = start_goalie_df['starter_id'].notna().astype(float).where(start_goalie_df['starter_id'].notna())
+    has_backup = 'backup_id' in start_goalie_df.columns
     names = start_goalie_df.dropna(subset=['starter_id']).drop_duplicates('starter_id').set_index('starter_id')['starter_name']
+    if has_backup:
+        backup_names = start_goalie_df.dropna(subset=['backup_id']).drop_duplicates('backup_id').set_index('backup_id')['backup_name']
+        names = pd.concat([names, backup_names[~backup_names.index.isin(names.index)]])
 
-    # For past games, the possible starters are the distinct goalies who started in the team's previous 20 games
+    # For past games, the possible starters are the distinct goalies who dressed (started or backed up) in the team's previous N games
+    window = cons.start_goalie_candidate_window
+    start_goalie_df[cons.start_goalie_covered_col] = np.nan
     extra_rows = []
     for team, team_df in start_goalie_df.groupby(team_col, sort=False):
         starters = team_df['starter_id'].to_numpy()
+        backups = team_df['backup_id'].to_numpy() if has_backup else np.full(len(team_df), np.nan)
         played = ~pd.isna(starters)
+        covered = np.full(len(team_df), np.nan)
         for i, row_idx in enumerate(team_df.index):
             if played[i]:
-                # distinct goalies who started in the team's previous 20 games, excluding the actual starter
-                candidates = set(starters[max(0, i - 20):i][played[max(0, i - 20):i]]) - {starters[i]}
+                lo = max(0, i - window)
+                recent = set(starters[lo:i][played[lo:i]]) | set(backups[lo:i][~pd.isna(backups[lo:i])])
+                # whether the rule alone would have listed the actual starter; the starter is always kept as a row,
+                # so games where this is 0 must be excluded from training and validation to avoid leaking the label
+                covered[i] = float(starters[i] in recent)
+                candidates = recent - {starters[i]}
             else:
                 candidates = set()
             for goalie_id in candidates:
                 extra_rows.append((row_idx, goalie_id))
+        start_goalie_df.loc[team_df.index, cons.start_goalie_covered_col] = covered
 
     if extra_rows:
         idx, ids = zip(*extra_rows)
@@ -102,16 +115,17 @@ def goalie_feats(start_goalie_df):
     team_col, time_col = cons.team_name_col, cons.starttime_est_col
     s = _team_sorted(start_goalie_df)
     n = len(s)
-    windows, day_windows = [5, 10, 20], [7, 14]
+    windows, day_windows, cap = cons.start_goalie_share_windows, cons.start_goalie_day_windows, cons.start_goalie_gap_cap
 
     out = {name: np.full(n, np.nan) for name in [
-        'days_since_last_start', 'games_since_last_start', 'prev_start_gaa', 'prev_start_save_pct', 'prev_start_pulled',
+        'days_since_last_start', 'games_since_last_start', 'dressed_last_game', 'prev_start_gaa', 'prev_start_save_pct', 'prev_start_pulled',
         *[f'start_share_last_{w}_games' for w in windows], *[f'starts_last_{d}_days' for d in day_windows]]}
 
     starter_mask = (s[cons.start_goalie_label_col] == 1).to_numpy()
     has_goalie = s['starter_id'].notna().to_numpy()
     times = s[time_col].to_numpy()
     goalies = s['starter_id'].to_numpy()
+    backups = s['backup_id'].to_numpy() if 'backup_id' in s.columns else np.full(n, np.nan)
     toi, sa = s['toi'].to_numpy(dtype=float), s['sa'].to_numpy(dtype=float)
     ga, saves = s['ga'].to_numpy(dtype=float), s['saves'].to_numpy(dtype=float)
     valid = ~np.isnan(ga) & ~np.isnan(saves) & ~np.isnan(toi) & ~np.isnan(sa)
@@ -130,14 +144,23 @@ def goalie_feats(start_goalie_df):
         # a goalie's history only uses the rows where they actually started
         team_starts = positions[starter_mask[positions]]
         start_times = times[team_starts]
-        for goalie in pd.unique(goalies[positions[has_goalie[positions]]]):
+
+        # dressed (started or backed up) in the team's previous game
+        game_rows = positions[has_goalie[positions]]
+        if len(team_starts):
+            prev = np.searchsorted(start_times, times[game_rows], side='left') - 1
+            prev_idx = team_starts[np.maximum(prev, 0)]
+            dressed = (prev >= 0) & ((goalies[game_rows] == goalies[prev_idx]) | (goalies[game_rows] == backups[prev_idx]))
+            out['dressed_last_game'][game_rows] = dressed
+
+        for goalie in pd.unique(goalies[game_rows]):
             rows = positions[has_goalie[positions] & (goalies[positions] == goalie)]
             g_starts = team_starts[goalies[team_starts] == goalie]
             g_times = times[g_starts]
             if len(g_starts) == 0:
                 # goalie with no starts yet (e.g. newly rostered)
-                out['days_since_last_start'][rows] = 14
-                out['games_since_last_start'][rows] = 14
+                out['days_since_last_start'][rows] = cap
+                out['games_since_last_start'][rows] = cap
                 out['prev_start_pulled'][rows] = 0.0
                 for w in windows:
                     out[f'start_share_last_{w}_games'][rows] = 0.0
@@ -152,8 +175,8 @@ def goalie_feats(start_goalie_df):
             has_prev = k > 0
 
             days = (t - g_times[last]) // np.timedelta64(1, 'D') + 1
-            out['days_since_last_start'][rows] = np.where(has_prev, np.minimum(days, 14), 14)
-            out['games_since_last_start'][rows] = np.where(has_prev, np.minimum(i - g_pos[last] - 1, 14), 14)
+            out['days_since_last_start'][rows] = np.where(has_prev, np.minimum(days, cap), cap)
+            out['games_since_last_start'][rows] = np.where(has_prev, np.minimum(i - g_pos[last] - 1, cap), cap)
 
             for w in windows:
                 counts = k - np.searchsorted(g_pos, i - w, side='left')
@@ -168,13 +191,53 @@ def goalie_feats(start_goalie_df):
 
     result = pd.DataFrame(out, index=s.index)
     result['is_started_prev_game'] = (result['games_since_last_start'] == 0).astype(int)
-    for col in ['days_since_last_start', 'games_since_last_start', 'prev_start_pulled']:
-        result[col] = result[col].fillna(14 if col != 'prev_start_pulled' else 0).astype(int)
+    for col in ['days_since_last_start', 'games_since_last_start', 'prev_start_pulled', 'dressed_last_game']:
+        result[col] = result[col].fillna(cap if col.endswith('last_start') else 0).astype(int)
     for d in day_windows:
         result[f'starts_last_{d}_days'] = result[f'starts_last_{d}_days'].fillna(0).astype(int)
 
     for col in result.columns:
         start_goalie_df[col] = result[col].reindex(start_goalie_df.index)
+
+    return start_goalie_df
+
+
+def pool_feats(start_goalie_df):
+    '''
+    Adds features comparing each candidate goalie with the other candidates of the same team-game (its pool).
+    Run after goalie_feats, since these are built from its columns.
+
+    Parameters:
+    start_goalie_df (pd.DataFrame): The DataFrame containing the candidate goalie rows with the goalie features.
+
+    Returns:
+    start_goalie_df (pd.DataFrame): The updated DataFrame with pool_size, pool_share_N / lead_share_N for each start share
+        window, and games_since_last_start_rel / days_since_last_start_rel (the gap above the pool's most recent starter).
+    '''
+
+    print('Creating Starting Goalie within-pool Features...')
+
+    pool = start_goalie_df.groupby([cons.game_id_col, cons.team_name_col])
+    result = pd.DataFrame(index=start_goalie_df.index)
+    result['pool_size'] = pool['starter_id'].transform('size')
+
+    for w in cons.start_goalie_share_windows:
+        share = start_goalie_df[f'start_share_last_{w}_games']
+        total = share.groupby([start_goalie_df[cons.game_id_col], start_goalie_df[cons.team_name_col]]).transform('sum')
+        result[f'pool_share_{w}'] = (share / total).where(total > 0, 0.0)
+
+        # lead over the best other candidate (the goalie's own share when alone); ties give a lead of 0
+        ranked = share.groupby([start_goalie_df[cons.game_id_col], start_goalie_df[cons.team_name_col]]).rank(method='first', ascending=False)
+        top = share.where(ranked == 1).groupby([start_goalie_df[cons.game_id_col], start_goalie_df[cons.team_name_col]]).transform('max')
+        second = share.where(ranked == 2).groupby([start_goalie_df[cons.game_id_col], start_goalie_df[cons.team_name_col]]).transform('max')
+        others_best = np.where(ranked == 1, second.fillna(0.0), top)
+        result[f'lead_share_{w}'] = share - others_best
+
+    for col in ['games_since_last_start', 'days_since_last_start']:
+        result[f'{col}_rel'] = start_goalie_df[col] - pool[col].transform('min')
+
+    for col in result.columns:
+        start_goalie_df[col] = result[col]
 
     return start_goalie_df
 
@@ -221,15 +284,13 @@ def opp_feats(start_goalie_df):
     print('Creating Starting Goalie opponent-specific Features...')
 
     team_col, time_col = cons.team_name_col, cons.starttime_est_col
+    opp_window = cons.start_goalie_opp_window
     s = _team_sorted(start_goalie_df)
     games = _game_rows(start_goalie_df)
     opp_codes = s['opp'].to_numpy()
     game_times = s[time_col].to_numpy()
     n = len(s)
 
-    rest_days = np.full(n, 14)
-    back_to_back = np.zeros(n, dtype=int)
-    corsi_pct = np.full(n, np.nan)
     points_pct = np.full(n, np.nan)
 
     for team, team_s in games.groupby(team_col, sort=False):
@@ -241,24 +302,15 @@ def opp_feats(start_goalie_df):
         k = np.searchsorted(t_times, game_times[rows], side='left')
         has_prev = k > 0
 
-        last_date = t_times[np.maximum(k - 1, 0)].astype('datetime64[D]')
-        days = (game_times[rows].astype('datetime64[D]') - last_date).astype(int)
-        rest_days[rows[has_prev]] = np.minimum(days[has_prev], 14)
-        back_to_back[rows[has_prev & (days == 1)]] = 1
-
-        lo = np.maximum(k - 20, 0)
+        lo = np.maximum(k - opp_window, 0)
         cum = lambda col: np.concatenate([[0.0], np.nan_to_num(team_s[col].to_numpy(dtype=float)).cumsum()])
-        cf, ca, pf = cum('corsi_for'), cum('corsi_against'), cum('points_for')
-        cf_w, ca_w, pf_w = cf[k] - cf[lo], ca[k] - ca[lo], pf[k] - pf[lo]
+        pf = cum('points_for')
+        pf_w = pf[k] - pf[lo]
         with np.errstate(divide='ignore', invalid='ignore'):
-            corsi_pct[rows] = np.where(has_prev, cf_w / (cf_w + ca_w), np.nan)
             points_pct[rows] = np.where(has_prev, pf_w / ((k - lo) * 2), np.nan)
 
     result = pd.DataFrame({
-        'opp_rest_days': rest_days,
-        'opp_back_to_back': back_to_back,
-        'opp_corsi_20g_pct': corsi_pct,
-        'opp_points_20g_pct': points_pct,
+        f'opp_points_{opp_window}g_pct': points_pct,
     }, index=s.index)
 
     for col in result.columns:

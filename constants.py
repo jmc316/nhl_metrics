@@ -279,17 +279,32 @@ start_goalie_experiment_name = 'nhl_metrics_start_goalie'
 start_goalie_mlflow_model_name = 'start_goalie_xgb_model'
 start_goalie_label_col = 'is_starter' # 1 if the candidate goalie started the team's game, 0 otherwise, NaN for unplayed games
 start_goalie_prob_col = 'start_prob' # model probability the candidate goalie starts the team's game, normalized to sum to 1 within the team-game
+start_goalie_candidate_window = 5 # candidates for a game are the distinct goalies who started the team's previous N games
+start_goalie_miss_prob = 0.01 # probability credited to a real starter the candidate rule missed when computing all-games log loss
+start_goalie_covered_col = 'starter_in_window' # 1 if the game's real starter was among the previous N starters, 0 if not, NaN for unplayed games
 start_goalie_baseline_col = 'is_started_prev_game' # baseline picks the goalie who started the team's previous game
-start_goalie_model_features = [
-    # goalie
-    'days_since_last_start', 'games_since_last_start', 'is_started_prev_game', 'start_share_last_5_games',
-    'start_share_last_10_games', 'start_share_last_20_games', 'starts_last_7_days', 'starts_last_14_days',
-    'prev_start_gaa', 'prev_start_save_pct', 'prev_start_pulled',
-    # team
-    'back_to_back_game', 'game_tomorrow', 'team_rest_days', 'season_game_number', 'is_home', game_type_col,
-    # opponent
-    'opp_rest_days', 'opp_back_to_back', 'opp_corsi_20g_pct', 'opp_points_20g_pct',
-]
+start_goalie_share_windows = [5, 10, 20, 40] # game windows for the goalie's share of the team's recent starts
+start_goalie_day_windows = [7, 14] # day windows for the goalie's number of recent starts
+start_goalie_opp_window = 20 # game window for the opponent's rolling Corsi% and points%
+start_goalie_gap_cap = 14 # cap for days and games since the goalie's last start
+
+
+def start_goalie_feature_list():
+    '''Model features built from the current window settings.'''
+    return [
+        # goalie
+        'days_since_last_start', 'games_since_last_start', 'is_started_prev_game', 'dressed_last_game', 'pool_size',
+        *[f'start_share_last_{w}_games' for w in start_goalie_share_windows if w != 20],
+        *[f'starts_last_{d}_days' for d in start_goalie_day_windows],
+        'prev_start_gaa', 'prev_start_save_pct', 'prev_start_pulled',
+        # team
+        'team_rest_days', 'season_game_number', 'is_home',
+        # opponent
+        f'opp_points_{start_goalie_opp_window}g_pct',
+    ]
+
+
+start_goalie_model_features = start_goalie_feature_list()
 
 # color tuple format is (B, G, R)
 team_info = {

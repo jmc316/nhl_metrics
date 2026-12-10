@@ -30,8 +30,8 @@ def init_model(random_state_in=None):
 
     return xgb.XGBClassifier(
         objective='binary:logistic',
-        n_estimators=300,
-        max_depth=4,
+        n_estimators=500,
+        max_depth=5,
         learning_rate=0.05,
         subsample=0.8,
         colsample_bytree=0.8,
@@ -94,6 +94,13 @@ def team_game_metrics(scored):
     }
 
 
+def _covered_rows(df):
+    '''Rows of games whose real starter the candidate rule listed; uncovered games would leak the label, so they are excluded.'''
+    if cons.start_goalie_covered_col not in df.columns:
+        return df
+    return df[df[cons.start_goalie_covered_col] == 1]
+
+
 def walk_forward_validate(actual_df, feature_list, random_state_in=42):
     '''
     Train on all seasons before season N and validate on season N, for every season after the first.
@@ -114,25 +121,32 @@ def walk_forward_validate(actual_df, feature_list, random_state_in=42):
     label = cons.start_goalie_label_col
     fold_results = []
     for i in range(1, len(seasons)):
-        train_df = actual_df[actual_df[cons.season_name_col].isin(seasons[:i])]
-        val_df = actual_df[actual_df[cons.season_name_col] == seasons[i]]
+        train_df = _covered_rows(actual_df[actual_df[cons.season_name_col].isin(seasons[:i])])
+        season_df = actual_df[actual_df[cons.season_name_col] == seasons[i]]
+        val_df = _covered_rows(season_df)
 
         val_model = init_model(random_state_in)
         val_model.fit(train_df[feature_list].astype('float64'), train_df[label])
         probs = val_model.predict_proba(val_df[feature_list].astype('float64'))[:, 1]
 
+        metrics = team_game_metrics(score_team_games(val_df, probs))
+        # coverage is the share of all completed games whose starter the candidate rule found
+        n_total, n_covered = season_df.groupby(_GROUP_KEYS).ngroups, metrics['n_games']
+        metrics['coverage'] = n_covered / n_total
+        # all-games log loss scores each missed game as if the model had given its real starter a small fixed probability
+        metrics['log_loss_all_games'] = (metrics['log_loss'] * n_covered - (n_total - n_covered) * np.log(cons.start_goalie_miss_prob)) / n_total
         fold_results.append({
             'train_seasons': seasons[:i],
             'val_season': seasons[i],
             'n_train': len(train_df),
-            **team_game_metrics(score_team_games(val_df, probs)),
+            **metrics,
         })
 
     fold_results_df = pd.DataFrame(fold_results)
 
     # a metric that is NaN for a fold (e.g. no playoff games) is left out of that metric's weighted average
     totals = {}
-    for metric in ['top1_accuracy', 'coverage', 'log_loss', 'baseline_top1_accuracy', 'playoff_top1_accuracy']:
+    for metric in ['top1_accuracy', 'coverage', 'log_loss', 'log_loss_all_games', 'baseline_top1_accuracy', 'playoff_top1_accuracy']:
         valid = fold_results_df[metric].notna()
         totals[metric] = np.average(fold_results_df.loc[valid, metric], weights=fold_results_df.loc[valid, 'n_games']) \
             if valid.any() else np.nan
@@ -171,10 +185,12 @@ def model_train(start_goalie_df, feature_list=None, save_model=True):
     print(f"Avg Model Validation Top-1 Accuracy:  {totals['top1_accuracy']:.4f}")
     print(f"Avg Model Validation Playoff Top-1:   {totals['playoff_top1_accuracy']:.4f}")
     print(f"Avg Candidate Coverage:               {totals['coverage']:.4f}")
-    print(f"Avg Model Validation Log Loss:        {totals['log_loss']:.4f}")
+    print(f"Avg Model Validation Log Loss:        {totals['log_loss']:.4f} (covered games only)")
+    print(f"Avg Model Validation Log Loss (all):  {totals['log_loss_all_games']:.4f}")
 
     print('\nFinalizing model data...')
-    X_all, y_all = actual_df[feature_list].astype('float64'), actual_df[label]
+    covered_df = _covered_rows(actual_df)
+    X_all, y_all = covered_df[feature_list].astype('float64'), covered_df[label]
     final_model = init_model(random_state_in=42)
     final_model.fit(X_all, y_all)
 

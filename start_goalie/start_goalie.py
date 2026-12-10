@@ -126,7 +126,9 @@ def predict_starting_goalies(sched_df, today_dt):
         ga=sched_df[cons.home_tot_goals_against_col],
         decision=sched_df[cons.home_decision_col],
         corsi_for=sched_df[cons.home_shot_og_col]+sched_df[cons.home_shot_miss_col]+sched_df[cons.home_shot_blk_col],
-        corsi_against=sched_df[cons.away_shot_og_col]+sched_df[cons.away_shot_miss_col]+sched_df[cons.away_shot_blk_col]
+        corsi_against=sched_df[cons.away_shot_og_col]+sched_df[cons.away_shot_miss_col]+sched_df[cons.away_shot_blk_col],
+        backup_name=sched_df['home_backup_name'],
+        backup_id=sched_df['home_backup_id'],
         )
     away_df = sched_df[base_cols].assign(
         teamName=sched_df[cons.away_team_name_col],
@@ -141,7 +143,9 @@ def predict_starting_goalies(sched_df, today_dt):
         ga=sched_df[cons.away_tot_goals_against_col],
         decision=sched_df[cons.away_decision_col],
         corsi_against=sched_df[cons.home_shot_og_col]+sched_df[cons.home_shot_miss_col]+sched_df[cons.home_shot_blk_col],
-        corsi_for=sched_df[cons.away_shot_og_col]+sched_df[cons.away_shot_miss_col]+sched_df[cons.away_shot_blk_col]
+        corsi_for=sched_df[cons.away_shot_og_col]+sched_df[cons.away_shot_miss_col]+sched_df[cons.away_shot_blk_col],
+        backup_name=sched_df['away_backup_name'],
+        backup_id=sched_df['away_backup_id']
     )
     start_goalie_df = pd.concat([home_df, away_df]).sort_values([cons.team_name_col, cons.starttime_est_col]).reset_index(drop=True)
 
@@ -156,6 +160,7 @@ def predict_starting_goalies(sched_df, today_dt):
 
     # add all features for the XGB model
     start_goalie_df = sgf.goalie_feats(start_goalie_df)
+    start_goalie_df = sgf.pool_feats(start_goalie_df)
     start_goalie_df = sgf.team_feats(start_goalie_df)
     start_goalie_df = sgf.opp_feats(start_goalie_df)
 
