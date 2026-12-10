@@ -108,7 +108,7 @@ def predict_starting_goalies(sched_df):
         sched_df[cons.starttime_est_col] = sched_df[cons.starttime_utc_col].dt.tz_convert(cons.est_tz).dt.tz_localize(None)
 
     # create base per-game starting goalie df
-    base_cols = [cons.game_id_col, cons.season_name_col, cons.game_type_col, cons.starttime_est_col]
+    base_cols = [cons.game_id_col, cons.season_name_col, cons.game_type_col, cons.venue_col, cons.starttime_est_col]
     home_df = sched_df[base_cols].assign(
         teamName=sched_df[cons.home_team_name_col],
         opp=sched_df[cons.away_team_name_col],
@@ -142,7 +142,8 @@ def predict_starting_goalies(sched_df):
         goalies = nhlc.nhl_client.teams.team_roster(team_abbr=team['abbr'], season=cons.cur_season_name)['goalies']
         team_goalies_dict[team['abbr']] = [goalie['id'] for goalie in goalies]
 
-    start_goalie_df = sgf.add_features(start_goalie_df, team_goalies_dict)
+    start_goalie_df = sgf.goalie_feats(start_goalie_df)
+    start_goalie_df = sgf.team_feats(start_goalie_df)
 
     return start_goalie_df
 

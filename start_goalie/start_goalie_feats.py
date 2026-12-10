@@ -1,89 +1,117 @@
+import numpy as np
 import pandas as pd
 import constants as cons
 
 
-def add_features(start_goalie_df, team_goalies):
+def _team_sorted(df):
+    '''Returns a copy ordered by team then start time (stable), keeping the original index.'''
+    return df.sort_values([cons.team_name_col, cons.starttime_est_col], kind='stable')
+
+
+def _past_start_share(team_codes, goalie_codes, window):
+    '''Share of the previous `window` team games started by the same goalie (0 for a team's first game).'''
+    out = np.zeros(len(goalie_codes))
+    for team in np.unique(team_codes):
+        pos = np.flatnonzero(team_codes == team)
+        g = pd.factorize(goalie_codes[pos])[0]
+        n = len(pos)
+        onehot = np.zeros((n + 1, g.max() + 1))
+        onehot[np.arange(1, n + 1), g] = 1
+        cum = onehot.cumsum(axis=0)
+        i = np.arange(n)
+        lo = np.maximum(0, i - window)
+        counts = cum[i, g] - cum[lo, g]
+        out[pos] = np.where(i > 0, counts / np.maximum(i - lo, 1), 0.0)
+    return out
+
+
+def goalie_feats(start_goalie_df):
     '''
-    Adds features to the starting goalie DataFrame based on the current rostered goalies.
+    Adds goalie-specific features to the starting goalie DataFrame.
 
     Parameters:
     start_goalie_df (pd.DataFrame): The DataFrame containing the starting goalie information for each game.
-    team_goalies (pd.DataFrame): The DataFrame containing the current rostered goalies for each team.
 
     Returns:
     start_goalie_df (pd.DataFrame): The updated starting goalie DataFrame with added features.
     '''
 
-    # add days_since_last_start and games_since_last_start features
-    start_goalie_df['days_since_last_start'] = 14
-    start_goalie_df['games_since_last_start'] = 14
-    for team in start_goalie_df[cons.team_name_col].unique():
-        team_df = start_goalie_df[start_goalie_df[cons.team_name_col] == team]
-        last_start = {}
-        for idx, row in team_df.iterrows():
-            goalie_id = row['starter_id']
-            if goalie_id in last_start:
-                start_goalie_df.at[idx, 'days_since_last_start'] = (row[cons.starttime_est_col] - last_start[goalie_id]).days + 1
-                start_goalie_df.at[idx, 'games_since_last_start'] = len(team_df.loc[(team_df[cons.starttime_est_col] > last_start[goalie_id]) & (team_df[cons.starttime_est_col] < row[cons.starttime_est_col])])
-            last_start[goalie_id] = row[cons.starttime_est_col]
-    start_goalie_df.loc[start_goalie_df['days_since_last_start'] > 14, 'days_since_last_start'] = 14
-    start_goalie_df.loc[start_goalie_df['games_since_last_start'] > 14, 'games_since_last_start'] = 14
+    print('Creating Starting Goalie goalie-specific Features...')
 
-    # add is_started_prev_game feature
-    start_goalie_df['is_started_prev_game'] = 0
-    start_goalie_df.loc[start_goalie_df['games_since_last_start'] == 0, 'is_started_prev_game'] = 1
+    s = _team_sorted(start_goalie_df)
+    team_col, time_col = cons.team_name_col, cons.starttime_est_col
+    by_goalie = s.groupby([team_col, 'starter_id'], sort=False)
+    result = pd.DataFrame(index=s.index)
 
-    # add start share over 5/10/20 game windows
+    # days_since_last_start and games_since_last_start (capped at 14)
+    team_pos = s.groupby(team_col, sort=False).cumcount()
+    prev_time = by_goalie[time_col].shift(1)
+    prev_pos = team_pos.groupby([s[team_col], s['starter_id']], sort=False).shift(1)
+    result['days_since_last_start'] = ((s[time_col] - prev_time).dt.days + 1).fillna(14).clip(upper=14).astype(int)
+    result['games_since_last_start'] = (team_pos - prev_pos - 1).fillna(14).clip(upper=14).astype(int)
+    result['is_started_prev_game'] = (result['games_since_last_start'] == 0).astype(int)
+
+    team_codes = pd.factorize(s[team_col])[0]
+    goalie_codes = s['starter_id'].to_numpy()
+
+    # start share over 5/10/20 game windows
     for window in [5, 10, 20]:
-        col_name = f'start_share_last_{window}_games'
-        start_goalie_df[col_name] = 0.0
-        for team in start_goalie_df[cons.team_name_col].unique():
-            team_df = start_goalie_df[start_goalie_df[cons.team_name_col] == team]
-            for idx, row in team_df.iterrows():
-                goalie_id = row['starter_id']
-                past_games = team_df.loc[team_df[cons.starttime_est_col] < row[cons.starttime_est_col]].tail(window)
-                if not past_games.empty:
-                    start_goalie_df.at[idx, col_name] = (past_games['starter_id'] == goalie_id).sum() / len(past_games)
+        result[f'start_share_last_{window}_games'] = _past_start_share(team_codes, goalie_codes, window)
 
-    # add starts in the last x days for 7/14 day windows
+    # starts in the last 7/14 days
     for window in [7, 14]:
-        col_name = f'starts_last_{window}_days'
-        start_goalie_df[col_name] = 0
-        for team in start_goalie_df[cons.team_name_col].unique():
-            team_df = start_goalie_df[start_goalie_df[cons.team_name_col] == team]
-            for idx, row in team_df.iterrows():
-                goalie_id = row['starter_id']
-                past_games = team_df.loc[(team_df[cons.starttime_est_col] < row[cons.starttime_est_col]) & (team_df[cons.starttime_est_col] >= row[cons.starttime_est_col] - pd.Timedelta(days=window))]
-                if not past_games.empty:
-                    start_goalie_df.at[idx, col_name] = (past_games['starter_id'] == goalie_id).sum()
+        col = np.zeros(len(s), dtype=int)
+        times = s[time_col].to_numpy()
+        delta = np.timedelta64(window, 'D')
+        for positions in by_goalie.indices.values():
+            t = times[positions]
+            col[positions] = np.searchsorted(t, t, side='left') - np.searchsorted(t, t - delta, side='left')
+        result[f'starts_last_{window}_days'] = col
 
-    # add previous start's GAA and Save%
-    start_goalie_df['prev_start_gaa'] = None
-    start_goalie_df['prev_start_save_pct'] = None
-    for team in start_goalie_df[cons.team_name_col].unique():
-        team_df = start_goalie_df[start_goalie_df[cons.team_name_col] == team]
-        last_start_stats = {}
-        for idx, row in team_df.iterrows():
-            goalie_id = row['starter_id']
-            if goalie_id in last_start_stats:
-                start_goalie_df.at[idx, 'prev_start_gaa'] = last_start_stats[goalie_id]['gaa']
-                start_goalie_df.at[idx, 'prev_start_save_pct'] = last_start_stats[goalie_id]['save_pct']
-            if not pd.isna(row['ga']) and not pd.isna(row['saves']) and not pd.isna(row['toi']) and not pd.isna(row['sa']):
-                if row['sa'] > 0:
-                    last_start_stats[goalie_id] = {'gaa': row['ga'] / (row['toi'] / 3600), 'save_pct': row['saves'] / row['sa']}
-                else:
-                    last_start_stats[goalie_id] = {'gaa': row['ga'] / (row['toi'] / 3600), 'save_pct': 1.0}
+    # previous start's GAA and Save% (last start with complete stats)
+    valid = s[['ga', 'saves', 'toi', 'sa']].notna().all(axis=1)
+    gaa = (s['ga'] / (s['toi'] / 3600)).where(valid)
+    save_pct = (s['saves'] / s['sa']).where(s['sa'] > 0, 1.0).where(valid)
+    for name, values in [('prev_start_gaa', gaa), ('prev_start_save_pct', save_pct)]:
+        result[name] = values.groupby([s[team_col], s['starter_id']], sort=False).transform(lambda x: x.shift(1).ffill())
 
-    # add feature for if the goalie was pulled in their previous start
-    start_goalie_df['prev_start_pulled'] = 0
-    for team in start_goalie_df[cons.team_name_col].unique():
-        team_df = start_goalie_df[start_goalie_df[cons.team_name_col] == team]
-        last_start_pulled = {}
-        for idx, row in team_df.iterrows():
-            goalie_id = row['starter_id']
-            if goalie_id in last_start_pulled:
-                start_goalie_df.at[idx, 'prev_start_pulled'] = last_start_pulled[goalie_id]
-            if not pd.isna(row['toi']):
-                last_start_pulled[goalie_id] = 1 if row['toi'] < 3300 else 0
+    # whether the goalie was pulled in their previous start
+    pulled = (s['toi'] < 3300).astype(float).where(s['toi'].notna())
+    prev_pulled = pulled.groupby([s[team_col], s['starter_id']], sort=False).transform(lambda x: x.shift(1).ffill())
+    result['prev_start_pulled'] = prev_pulled.fillna(0).astype(int)
+
+    for col in result.columns:
+        start_goalie_df[col] = result[col].reindex(start_goalie_df.index)
+
+    return start_goalie_df
+
+
+def team_feats(start_goalie_df):
+    '''
+    Adds team-specific features to the starting goalie DataFrame.
+
+    Parameters:
+    start_goalie_df (pd.DataFrame): The DataFrame containing the starting goalie data.
+
+    Returns:
+    start_goalie_df (pd.DataFrame): The updated DataFrame with team-specific features.
+    '''
+
+    print('Creating Starting Goalie team-specific Features...')
+
+    s = _team_sorted(start_goalie_df)
+    game_date = s[cons.starttime_est_col].dt.normalize()
+    by_team = game_date.groupby(s[cons.team_name_col], sort=False)
+    since_prev = (game_date - by_team.shift(1)).dt.days
+    until_next = (by_team.shift(-1) - game_date).dt.days
+
+    result = pd.DataFrame(index=s.index)
+    result['back_to_back_game'] = (since_prev == 1).astype(int)
+    result['game_tomorrow'] = (until_next == 1).astype(int)
+    result['team_rest_days'] = since_prev.fillna(14).clip(upper=14).astype(int)
+    result['season_game_number'] = s.groupby([cons.team_name_col, cons.season_name_col], sort=False).cumcount() + 1
+
+    for col in result.columns:
+        start_goalie_df[col] = result[col].reindex(start_goalie_df.index)
 
     return start_goalie_df
