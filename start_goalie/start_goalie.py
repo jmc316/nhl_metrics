@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import constants as cons
 import nhl_client as nhlc
@@ -113,25 +114,31 @@ def predict_starting_goalies(sched_df):
         teamName=sched_df[cons.home_team_name_col],
         opp=sched_df[cons.away_team_name_col],
         is_home=1,
+        points_for=np.where(sched_df[cons.home_team_score_col] > sched_df[cons.away_team_score_col], 2, np.where(sched_df[cons.last_period_col].isin(['OT', 'SO']), 1, 0)),
         starter_id=sched_df[cons.home_goalie_id_col],
         starter_name=sched_df[cons.home_goalie_name_col],
         toi=sched_df[cons.home_toi_secs_col],
         sa=sched_df[cons.home_tot_shots_against_col],
         saves=sched_df[cons.home_tot_saves_col],
         ga=sched_df[cons.home_tot_goals_against_col],
-        decision=sched_df[cons.home_decision_col]
+        decision=sched_df[cons.home_decision_col],
+        corsi_for=sched_df[cons.home_shot_og_col]+sched_df[cons.home_shot_miss_col]+sched_df[cons.home_shot_blk_col],
+        corsi_against=sched_df[cons.away_shot_og_col]+sched_df[cons.away_shot_miss_col]+sched_df[cons.away_shot_blk_col]
         )
     away_df = sched_df[base_cols].assign(
         teamName=sched_df[cons.away_team_name_col],
         opp=sched_df[cons.home_team_name_col],
         is_home=0,
+        points_for=np.where(sched_df[cons.away_team_score_col] > sched_df[cons.home_team_score_col], 2, np.where(sched_df[cons.last_period_col].isin(['OT', 'SO']), 1, 0)),
         starter_id=sched_df[cons.away_goalie_id_col],
         starter_name=sched_df[cons.away_goalie_name_col],
         toi=sched_df[cons.away_toi_secs_col],
         sa=sched_df[cons.away_tot_shots_against_col],
         saves=sched_df[cons.away_tot_saves_col],
         ga=sched_df[cons.away_tot_goals_against_col],
-        decision=sched_df[cons.away_decision_col]
+        decision=sched_df[cons.away_decision_col],
+        corsi_against=sched_df[cons.home_shot_og_col]+sched_df[cons.home_shot_miss_col]+sched_df[cons.home_shot_blk_col],
+        corsi_for=sched_df[cons.away_shot_og_col]+sched_df[cons.away_shot_miss_col]+sched_df[cons.away_shot_blk_col]
     )
     start_goalie_df = pd.concat([home_df, away_df]).sort_values([cons.team_name_col, cons.starttime_est_col]).reset_index(drop=True)
 
@@ -144,6 +151,7 @@ def predict_starting_goalies(sched_df):
 
     start_goalie_df = sgf.goalie_feats(start_goalie_df)
     start_goalie_df = sgf.team_feats(start_goalie_df)
+    start_goalie_df = sgf.opp_feats(start_goalie_df)
 
     return start_goalie_df
 

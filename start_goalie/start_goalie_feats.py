@@ -115,3 +115,62 @@ def team_feats(start_goalie_df):
         start_goalie_df[col] = result[col].reindex(start_goalie_df.index)
 
     return start_goalie_df
+
+
+def opp_feats(start_goalie_df):
+    '''
+    Adds opponent-specific features to the starting goalie DataFrame.
+
+    Parameters:
+    start_goalie_df (pd.DataFrame): The DataFrame containing the starting goalie data.
+
+    Returns:
+    start_goalie_df (pd.DataFrame): The updated DataFrame with opponent-specific features.
+    '''
+
+    print('Creating Starting Goalie opponent-specific Features...')
+
+    team_col, time_col = cons.team_name_col, cons.starttime_est_col
+    s = _team_sorted(start_goalie_df)
+    opp_codes = s['opp'].to_numpy()
+    game_times = s[time_col].to_numpy()
+    n = len(s)
+
+    rest_days = np.full(n, 14)
+    back_to_back = np.zeros(n, dtype=int)
+    corsi_pct = np.full(n, np.nan)
+    points_pct = np.full(n, np.nan)
+
+    for team, team_s in s.groupby(team_col, sort=False):
+        rows = np.flatnonzero(opp_codes == team)
+        if len(rows) == 0:
+            continue
+        t_times = team_s[time_col].to_numpy()
+        # number of the opponent's games strictly before each row's start time
+        k = np.searchsorted(t_times, game_times[rows], side='left')
+        has_prev = k > 0
+
+        last_date = t_times[np.maximum(k - 1, 0)].astype('datetime64[D]')
+        days = (game_times[rows].astype('datetime64[D]') - last_date).astype(int)
+        rest_days[rows[has_prev]] = np.minimum(days[has_prev], 14)
+        back_to_back[rows[has_prev & (days == 1)]] = 1
+
+        lo = np.maximum(k - 20, 0)
+        cum = lambda col: np.concatenate([[0.0], np.nan_to_num(team_s[col].to_numpy(dtype=float)).cumsum()])
+        cf, ca, pf = cum('corsi_for'), cum('corsi_against'), cum('points_for')
+        cf_w, ca_w, pf_w = cf[k] - cf[lo], ca[k] - ca[lo], pf[k] - pf[lo]
+        with np.errstate(divide='ignore', invalid='ignore'):
+            corsi_pct[rows] = np.where(has_prev, cf_w / (cf_w + ca_w), np.nan)
+            points_pct[rows] = np.where(has_prev, pf_w / ((k - lo) * 2), np.nan)
+
+    result = pd.DataFrame({
+        'opp_rest_days': rest_days,
+        'opp_back_to_back': back_to_back,
+        'opp_corsi_20g_pct': corsi_pct,
+        'opp_points_20g_pct': points_pct,
+    }, index=s.index)
+
+    for col in result.columns:
+        start_goalie_df[col] = result[col].reindex(start_goalie_df.index)
+
+    return start_goalie_df
