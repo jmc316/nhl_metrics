@@ -265,6 +265,7 @@ model_features_filename = '{model}_model_features.txt'
 sched_odds_filename = 'all_time_schedule_odds.csv'
 pred_ret_filename = 'prediction_returns_{date_since}_to_{today_dt}.csv'
 shap_filename = 'shap_{home}_{away}_{date}.png'
+goalie_start_filename = 'goalie_start_predictions_{date}.csv'
 
 # MLflow model registry and monitoring settings
 mlflow_model_name = 'skl_rf_model'
@@ -272,6 +273,23 @@ mlflow_champion_alias = 'champion'
 promotion_max_log_loss_increase = 0.02 # a new model must be within 2% of the champion's validation log loss to be promoted
 live_alert_min_games = 100 # minimum games scored in the last 30 days before judging live performance
 live_alert_max_brier_increase = 0.02 # alert when the 30-day live Brier score exceeds the champion's validation Brier by this amount
+
+# starting goalie XGBoost model: its own MLflow experiment and registered model
+start_goalie_experiment_name = 'nhl_metrics_start_goalie'
+start_goalie_mlflow_model_name = 'start_goalie_xgb_model'
+start_goalie_label_col = 'is_starter' # 1 if the candidate goalie started the team's game, 0 otherwise, NaN for unplayed games
+start_goalie_prob_col = 'start_prob' # model probability the candidate goalie starts the team's game, normalized to sum to 1 within the team-game
+start_goalie_baseline_col = 'is_started_prev_game' # baseline picks the goalie who started the team's previous game
+start_goalie_model_features = [
+    # goalie
+    'days_since_last_start', 'games_since_last_start', 'is_started_prev_game', 'start_share_last_5_games',
+    'start_share_last_10_games', 'start_share_last_20_games', 'starts_last_7_days', 'starts_last_14_days',
+    'prev_start_gaa', 'prev_start_save_pct', 'prev_start_pulled',
+    # team
+    'back_to_back_game', 'game_tomorrow', 'team_rest_days', 'season_game_number', 'is_home', game_type_col,
+    # opponent
+    'opp_rest_days', 'opp_back_to_back', 'opp_corsi_20g_pct', 'opp_points_20g_pct',
+]
 
 # color tuple format is (B, G, R)
 team_info = {

@@ -3,7 +3,9 @@ import pandas as pd
 import constants as cons
 import nhl_client as nhlc
 import start_goalie.start_goalie_feats as sgf
+import start_goalie.start_goalie_xgb as sgx
 from nhl_client import get_team_goalies
+from utils.file_utils import csvSave
 
 
 def predict_starting_goalies_simple(sched_df, player_df, season_type, term_out=True):
@@ -93,12 +95,13 @@ def predict_starting_goalies_simple(sched_df, player_df, season_type, term_out=T
     return sched_df
 
 
-def predict_starting_goalies(sched_df):
+def predict_starting_goalies(sched_df, today_dt):
     '''
     Predicts the starting goalies for each team based on the provided set of starting goalies and player data.
 
     Parameters:
     sched_df (pd.DataFrame): The DataFrame containing the schedule data.
+    today_dt (datetime): The current date used for saving predictions.
 
     Returns:
     sched_df (pd.DataFrame): The updated schedule DataFrame with predicted starting goalies.
@@ -147,13 +150,51 @@ def predict_starting_goalies(sched_df):
     team_goalies_dict = {}
     for team in nhlc.nhl_client.teams.teams():
         goalies = nhlc.nhl_client.teams.team_roster(team_abbr=team['abbr'], season=cons.cur_season_name)['goalies']
-        team_goalies_dict[team['abbr']] = [goalie['id'] for goalie in goalies]
+        team_goalies_dict[team['name']] = [goalie['id'] for goalie in goalies]
 
+    start_goalie_df = sgf.add_possible_starters(start_goalie_df, team_goalies_dict)
+
+    # add all features for the XGB model
     start_goalie_df = sgf.goalie_feats(start_goalie_df)
     start_goalie_df = sgf.team_feats(start_goalie_df)
     start_goalie_df = sgf.opp_feats(start_goalie_df)
 
-    return start_goalie_df
+    # train the model and add start probabilities to the DataFrame
+    model = sgx.model_train(start_goalie_df, save_model=False)
+    start_goalie_df = sgx.add_start_probabilities(start_goalie_df, model)
+    csvSave(start_goalie_df, cons.season_pred_folder.format(date=today_dt), cons.goalie_start_filename.format(date=today_dt))
+
+    sched_df = merge_predicted_starters(sched_df, start_goalie_df)
+
+    return sched_df
+
+
+def merge_predicted_starters(sched_df, start_goalie_df):
+    '''
+    Fills the home and away goalies of every unplayed game with each team's most probable starter.
+
+    Parameters:
+    sched_df (pd.DataFrame): The DataFrame containing the schedule data.
+    start_goalie_df (pd.DataFrame): Candidate goalie rows with the cons.start_goalie_prob_col probability.
+
+    Returns:
+    sched_df (pd.DataFrame): The schedule with predicted goalie id and name filled in for unplayed games.
+    '''
+
+    future_ids = sched_df.loc[sched_df[cons.last_period_col].isna(), cons.game_id_col]
+    future_df = start_goalie_df[start_goalie_df[cons.game_id_col].isin(future_ids)]
+    top_df = future_df.loc[future_df.groupby([cons.game_id_col, cons.team_name_col])[cons.start_goalie_prob_col].idxmax()]
+
+    for is_home, id_col, name_col in [(1, cons.home_goalie_id_col, cons.home_goalie_name_col),
+                                      (0, cons.away_goalie_id_col, cons.away_goalie_name_col)]:
+        picks = top_df.loc[top_df['is_home'] == is_home, [cons.game_id_col, 'starter_id', 'starter_name']] \
+            .set_index(cons.game_id_col)
+        is_future = sched_df[cons.game_id_col].isin(picks.index)
+        game_ids = sched_df.loc[is_future, cons.game_id_col]
+        sched_df.loc[is_future, id_col] = game_ids.map(picks['starter_id']).to_numpy()
+        sched_df.loc[is_future, name_col] = game_ids.map(picks['starter_name']).to_numpy()
+
+    return sched_df
 
 
 def create_starting_goalie_data(sched_df):
