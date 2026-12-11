@@ -47,11 +47,11 @@ def todate_predict():
         feature_df, model = predict_season(to_csv=True, rnd_prob=False, today_dt=today_dt)
         feature_df_game_points = nhlu.assign_game_points(feature_df.loc[(feature_df[cons.game_type_col]==2) & (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col]))])
         season_results_df = nhlu.generate_final_standings(feature_df_game_points, today_dt, to_csv=True)
-        if not feature_df.loc[(feature_df[cons.game_type_col]==2) &
-                        (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col])) &
-                        feature_df[cons.last_period_col].isna()].empty:
-            season_name = feature_df[cons.season_name_col].max()[:4] + '-' + feature_df[cons.season_name_col].max()[4:]
-            nhlu.nhl_team_standings(season_name, today_dt, season_results_df)
+        # if not feature_df.loc[(feature_df[cons.game_type_col]==2) &
+        #                 (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col])) &
+        #                 feature_df[cons.last_period_col].isna()].empty:
+        #     season_name = feature_df[cons.season_name_col].max()[:4] + '-' + feature_df[cons.season_name_col].max()[4:]
+        #     nhlu.nhl_team_standings(season_name, today_dt, season_results_df)
         playoff_df, _, _, _ = playoffs.playoff_tree_predictions(feature_df, season_results_df, today_dt)
 
         # set the first comparison date to the first date of the current season
@@ -93,10 +93,10 @@ def historic_predict(today_dt=None):
         feature_df, model = predict_season(to_csv=True, rnd_prob=False, today_dt=today_dt)
         feature_df_game_points = nhlu.assign_game_points(feature_df.loc[(feature_df[cons.game_type_col]==2) & (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col]))])
         season_results_df = nhlu.generate_final_standings(feature_df_game_points, today_dt, to_csv=True)
-        if not feature_df.loc[(feature_df[cons.game_type_col]==2) &
-                        (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col])) &
-                        feature_df[cons.last_period_col].isna()].empty:
-            nhlu.nhl_team_standings(season_results_df, today_dt=today_dt)
+        # if not feature_df.loc[(feature_df[cons.game_type_col]==2) &
+        #                 (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col])) &
+        #                 feature_df[cons.last_period_col].isna()].empty:
+        #     nhlu.nhl_team_standings(season_results_df, today_dt=today_dt)
         playoff_df, _, _, _ = playoffs.playoff_tree_predictions(feature_df, season_results_df, today_dt)
 
         # set the first comparison date to the first date of the current season

@@ -110,8 +110,6 @@ def goalie_feats(start_goalie_df):
     start_goalie_df (pd.DataFrame): The updated starting goalie DataFrame with added features.
     '''
 
-    print('Creating Starting Goalie goalie-specific Features...')
-
     team_col, time_col = cons.team_name_col, cons.starttime_est_col
     s = _team_sorted(start_goalie_df)
     n = len(s)
@@ -251,8 +249,6 @@ def pool_feats(start_goalie_df):
         window, and games_since_last_start_rel / days_since_last_start_rel (the gap above the pool's most recent starter).
     '''
 
-    print('Creating Starting Goalie within-pool Features...')
-
     pool = start_goalie_df.groupby([cons.game_id_col, cons.team_name_col])
     result = pd.DataFrame(index=start_goalie_df.index)
     result['pool_size'] = pool['starter_id'].transform('size')
@@ -289,8 +285,6 @@ def team_feats(start_goalie_df):
     start_goalie_df (pd.DataFrame): The updated DataFrame with team-specific features.
     '''
 
-    print('Creating Starting Goalie team-specific Features...')
-
     s = _game_rows(start_goalie_df)
     game_date = s[cons.starttime_est_col].dt.normalize()
     by_team = game_date.groupby(s[cons.team_name_col], sort=False)
@@ -316,8 +310,6 @@ def opp_feats(start_goalie_df):
     Returns:
     start_goalie_df (pd.DataFrame): The updated DataFrame with opponent-specific features.
     '''
-
-    print('Creating Starting Goalie opponent-specific Features...')
 
     team_col, time_col = cons.team_name_col, cons.starttime_est_col
     opp_window = cons.start_goalie_opp_window
