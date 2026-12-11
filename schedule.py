@@ -7,10 +7,8 @@ import nhl_client as nhlc
 import utils.player_feat_utils as pl_ut
 
 from zoneinfo import ZoneInfo
-from odds import update_odds_file
 from datetime import datetime as dt
 from utils.file_utils import csvLoad, csvSave
-from start_goalie import predict_starting_goalies_simple
 
 
 def sched_update():
@@ -18,7 +16,7 @@ def sched_update():
     Updates the NHL season schedule with actual game results by checking for missing data and fetching it from the API.
 
     Returns:
-    None
+    pd.DataFrame: The updated schedule, before model predictions.
     '''
 
     ################################################
@@ -147,10 +145,6 @@ def sched_update():
     ### 4. SAVE ALL UPDATED SCHEDULES TO CSV FILES
     ##############################################
 
-    # update the odds file
-    sched_df[cons.starttime_est_col] = pd.to_datetime(sched_df[cons.starttime_utc_col]).dt.tz_convert(cons.est_tz)
-    update_odds_file(sched_df)
-
     # create a list of the files to save
     seasons_to_update = []
     if not sched_df_missing.empty:
@@ -160,6 +154,7 @@ def sched_update():
     seasons_to_update = list(set(seasons_to_update))  # remove duplicates
 
     sched_df.sort_values(by=[cons.game_id_col, cons.starttime_utc_col, cons.home_team_name_col], inplace=True)
+    sched_df.reset_index(drop=True, inplace=True)
     for seasonname in seasons_to_update:
         print(f'\nSaving updated schedule data for {seasonname[:4]}-{seasonname[4:]} season to CSV file...')
         csvSave(sched_df.loc[sched_df[cons.season_name_col] == seasonname], cons.season_sched_folder, cons.season_sched_filename.format(season=seasonname))
@@ -169,7 +164,7 @@ def sched_update():
 
 def fill_fut_sched_data(sched_df, season_type, term_out=True):
     '''
-    Fills in future schedule data for the given season type by predicting lineups and starting goalies.
+    Fills in future lineups for the given season type.
 
     Parameters:
     sched_df (pd.DataFrame): The DataFrame containing the schedule data.
@@ -185,12 +180,7 @@ def fill_fut_sched_data(sched_df, season_type, term_out=True):
     player_df.sort_values(by=['playerId', cons.season_name_col], ascending=[False, False], inplace=True)
 
     # front fill lineup data based on current lineup availability
-    sched_df = nhlc.fill_future_lineup(sched_df, player_df=player_df, season_type=season_type, term_out=term_out)
-
-    # predict starting goalies for future games based on historical data
-    sched_df = predict_starting_goalies_simple(sched_df, player_df=player_df, term_out=term_out, season_type=season_type)
-
-    return sched_df
+    return nhlc.fill_future_lineup(sched_df, player_df=player_df, season_type=season_type, term_out=term_out)
 
 
 def load_sched_df_features(feat_set_label=None):
@@ -204,23 +194,7 @@ def load_sched_df_features(feat_set_label=None):
     feature_df (pd.DataFrame): The DataFrame containing the features for the specified feature set.
     '''
 
-    sched_df = load_sched_df()
-
-    feature_df = sched_df.copy()
-
-    # add startTimeEST column
-    feature_df[cons.starttime_est_col] = feature_df[cons.starttime_utc_col].dt.tz_convert(cons.est_tz).dt.tz_localize(None)
-
-    # add columns that the model will predict
-    feature_df[cons.home_team_win_col] = np.where(feature_df[cons.home_team_score_col].isna(), np.nan,
-        np.where(feature_df[cons.home_team_score_col] > feature_df[cons.away_team_score_col], 1.0, 0.0))
-    feature_df[cons.home_win_prob_col] = np.where(feature_df[cons.home_team_score_col].isna(), np.nan,
-        np.where(feature_df[cons.home_team_score_col] > feature_df[cons.away_team_score_col], 1.0, 0.0))
-    feature_df[cons.away_win_prob_col] = np.where(feature_df[cons.home_team_score_col].isna(), np.nan,
-        np.where(feature_df[cons.home_team_score_col] < feature_df[cons.away_team_score_col], 1.0, 0.0))
-
-    # drop the startTimeUTC column
-    feature_df.drop(columns=[cons.starttime_utc_col], inplace=True)
+    feature_df = prepare_sched_df_features(load_sched_df())
 
     # re-order the columns
     col_order = [cons.game_id_col, cons.season_name_col, cons.game_type_col, cons.starttime_est_col,
@@ -245,13 +219,27 @@ def load_sched_df_features(feat_set_label=None):
                           cons.away_ev_goals_against_col, cons.away_sh_shots_against_col, cons.away_sh_saves_col,
                           cons.away_sh_goals_against_col, cons.away_pp_shots_against_col, cons.away_pp_saves_col,
                           cons.away_pp_goals_against_col, cons.away_tot_shots_against_col, cons.away_tot_saves_col,
-                          cons.away_tot_goals_against_col, cons.away_decision_col])
+                          cons.away_tot_goals_against_col, cons.away_decision_col,
+                          cons.home_backup_name_col, cons.home_backup_id_col,
+                          cons.away_backup_name_col, cons.away_backup_id_col])
     if feat_set_label == 'player':
         col_order.extend([cons.home_lineup_col, cons.away_lineup_col])
     
     feature_df = feature_df[col_order]
 
     return feature_df
+
+
+def prepare_sched_df_features(sched_df):
+    '''Add local start times and outcome columns while retaining the inputs for all feature builders.'''
+    feature_df = sched_df.copy()
+    feature_df[cons.starttime_est_col] = feature_df[cons.starttime_utc_col].dt.tz_convert(cons.est_tz).dt.tz_localize(None)
+    feature_df[cons.home_team_win_col] = np.where(feature_df[cons.home_team_score_col].isna(), np.nan,
+        np.where(feature_df[cons.home_team_score_col] > feature_df[cons.away_team_score_col], 1.0, 0.0))
+    feature_df[cons.home_win_prob_col] = feature_df[cons.home_team_win_col]
+    feature_df[cons.away_win_prob_col] = np.where(feature_df[cons.home_team_score_col].isna(), np.nan,
+        np.where(feature_df[cons.home_team_score_col] < feature_df[cons.away_team_score_col], 1.0, 0.0))
+    return feature_df.drop(columns=[cons.starttime_utc_col])
 
 
 def load_sched_df():

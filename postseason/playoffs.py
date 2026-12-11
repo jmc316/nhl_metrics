@@ -7,6 +7,7 @@ import features.feat_schedule as ft_sched
 
 from utils.file_utils import csvSave
 from schedule import fill_fut_sched_data
+from start_goalie.start_goalie import predict_starting_goalies
 from postseason.playoff_matchup import PlayoffMatchup
 from datetime import datetime as dt, timedelta
 from comp_vision.playoff_tree import display_playoff_tree
@@ -248,6 +249,7 @@ def playoff_tree_predictions(regular_season_df, season_results_df, today_dt, ter
 
         # update the features for the new rows in the df
         playoff_df = fill_fut_sched_data(playoff_df, season_type=3, term_out=term_out)
+        playoff_df = predict_starting_goalies(playoff_df, simulate=False, save_predictions=False)
         playoff_df = ft.feat_update(playoff_df, save_feat_data=False, verbose=False, term_out=term_out)
 
         # predict games for this playoff round one day at a time

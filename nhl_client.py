@@ -301,7 +301,8 @@ def get_goalie_data(gameId):
                           ('away', boxscore_data['playerByGameStats']['awayTeam']['goalies'])):
         for goalie in goalies:
             if (goalie['toi'] == '00:00') or (not goalie['starter']):
-                continue
+                game_row[f'{team}_backup_name'] = goalie['name']['default'] if not goalie['starter'] else None
+                game_row[f'{team}_backup_id'] = goalie['playerId'] if not goalie['starter'] else None
 
             game_row[f'{team}_goalie_name'] = goalie['name']['default']
             game_row[f'{team}_goalie_id'] = goalie['playerId']

@@ -6,6 +6,8 @@ import unicodedata
 import pandas as pd
 import constants as cons
 
+from schedule import load_sched_df
+
 ODDS_COLUMNS = [
     cons.game_id_col, cons.season_name_col, cons.game_type_col,
     cons.starttime_utc_col, cons.venue_timezone_col, cons.venue_col,
@@ -208,18 +210,17 @@ def refresh_odds(odds_df):
     return odds_df
 
 
-def update_odds_file(sched_df):
+def update_odds_file():
     '''
-    Updates the odds file with the latest odds data for upcoming games.
-
-    Parameters:
-    sched_df (pd.DataFrame): The schedule DataFrame containing game information.
+    Reads the saved schedule to update final scores, then refreshes upcoming lines in the odds CSV.
 
     Returns:
     pd.DataFrame: The updated odds DataFrame.
     '''
 
     print('Updating odds file...')
+
+    sched_df = load_sched_df()
 
     # read in odds file
     path = cons.util_data_folder + cons.sched_odds_filename

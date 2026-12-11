@@ -130,6 +130,10 @@ home_goalie_name_col = 'home_goalie_name'
 away_goalie_name_col = 'away_goalie_name'
 home_goalie_id_col = 'home_goalie_id'
 away_goalie_id_col = 'away_goalie_id'
+home_backup_name_col = 'home_backup_name'
+away_backup_name_col = 'away_backup_name'
+home_backup_id_col = 'home_backup_id'
+away_backup_id_col = 'away_backup_id'
 home_starter_col = 'home_starter'
 away_starter_col = 'away_starter'
 home_toi_secs_col = 'home_toi_secs'
@@ -219,7 +223,9 @@ goalie_feature_cols = sched_feature_cols + [home_goalie_name_col, away_goalie_na
                                             home_pp_goals_against_col, away_pp_goals_against_col,
                                             home_tot_shots_against_col, away_tot_shots_against_col,
                                             home_tot_saves_col, away_tot_saves_col, home_tot_goals_against_col,
-                                            away_tot_goals_against_col, home_decision_col, away_decision_col]
+                                            away_tot_goals_against_col, home_decision_col, away_decision_col,
+                                            home_backup_name_col, home_backup_id_col, away_backup_name_col,
+                                            away_backup_id_col]
 player_feature_cols = sched_feature_cols + [home_lineup_col, away_lineup_col]
 
 # the current list of features used in the feature and model creation
@@ -236,6 +242,8 @@ util_data_folder = 'util_data/'
 model_files_folder = 'model_files/'
 images_folder = 'images/'
 season_sched_folder = output_folder + 'season_schedules/'
+start_goalie_feature_sets_folder = output_folder + 'start_goalie_feature_sets/'
+start_goalie_predictions_folder = output_folder + 'start_goalie_predictions/'
 season_feature_sets_folder = output_folder + 'season_feature_sets/'
 sched_features_folder = season_feature_sets_folder + 'sched_features/'
 sched_features_filename = '{season}_sched_features.csv'
@@ -256,6 +264,7 @@ final_standings_filename = 'regularseason_standings_{date}.csv'
 playoff_pred_filename = 'playoff_tree_predictions_{date}.csv'
 venue_geoloc_filename = 'venue_geolocations.csv'
 sklearn_model_filename = 'skl_rf_model.pkl'
+start_goalie_model_filename = 'start_goalie_model.pkl'
 season_results_prob_filename = 'season_results_probabilities_{date}_n{n}.csv'
 playoff_tree_filename = '{season}_playoff_tree_{date}.png'
 playoff_probability_filename = '{season}_playoff_probability_{date}_n{n}.png'
@@ -264,6 +273,8 @@ model_features_filename = '{model}_model_features.txt'
 sched_odds_filename = 'all_time_schedule_odds.csv'
 pred_ret_filename = 'prediction_returns_{date_since}_to_{today_dt}.csv'
 shap_filename = 'shap_{home}_{away}_{date}.png'
+goalie_start_filename = '{season}_start_goalie_predictions.csv'
+goalie_start_features_filename = '{season}_start_goalie_feature_data.csv'
 
 # MLflow model registry and monitoring settings
 mlflow_model_name = 'skl_rf_model'
@@ -271,6 +282,43 @@ mlflow_champion_alias = 'champion'
 promotion_max_log_loss_increase = 0.02 # a new model must be within 2% of the champion's validation log loss to be promoted
 live_alert_min_games = 100 # minimum games scored in the last 30 days before judging live performance
 live_alert_max_brier_increase = 0.02 # alert when the 30-day live Brier score exceeds the champion's validation Brier by this amount
+
+# starting goalie XGBoost model: its own MLflow experiment and registered model
+start_goalie_experiment_name = 'nhl_metrics_start_goalie'
+start_goalie_mlflow_model_name = 'start_goalie_xgb_model'
+start_goalie_label_col = 'is_starter' # 1 if the candidate goalie started the team's game, 0 otherwise, NaN for unplayed games
+start_goalie_prob_col = 'start_prob' # model probability the candidate goalie starts the team's game, normalized to sum to 1 within the team-game
+start_goalie_candidate_window = 5 # historical candidates are goalies who dressed in the team's previous N games
+start_goalie_miss_prob = 0.01 # probability credited to a real starter the candidate rule missed when computing all-games log loss
+start_goalie_covered_col = 'starter_in_window' # 1 if the real starter was in the historical candidate pool, 0 if not, NaN for unplayed games
+start_goalie_baseline_col = 'is_started_prev_game' # baseline picks the goalie who started the team's previous game
+start_goalie_share_windows = [5, 10, 20, 40] # game windows for the goalie's share of the team's recent starts
+start_goalie_day_windows = [7, 14] # day windows for the goalie's number of recent starts
+start_goalie_opp_window = 20 # game window for the opponent's rolling points percentage
+start_goalie_gap_cap = 14 # cap for days and games since the goalie's last start
+start_goalie_bag_seeds = [42, 1, 7, 3, 11] # seeds of the boosters whose probabilities are averaged
+start_goalie_n_sims = 20 # simulations that roll the schedule forward to predict future starters
+start_goalie_sim_history_games = 45 # team games of history before the season start kept in each simulation; must cover the longest share window
+
+
+def start_goalie_feature_list():
+    '''Model features built from the current window settings.'''
+    return [
+        # goalie
+        'days_since_last_start', 'games_since_last_start', 'is_started_prev_game', 'dressed_last_game', 'pool_size',
+        *[f'start_share_last_{w}_games' for w in start_goalie_share_windows if w != 20],
+        *[f'starts_last_{d}_days' for d in start_goalie_day_windows],
+        'prev_start_gaa', 'prev_start_save_pct', 'prev_start_pulled',
+        'start_streak', 'shots_last_7d', 'toi_last_7d',
+        # team
+        'team_rest_days', 'season_game_number', 'is_home',
+        'team_b2b_repeat_rate', 'team_rest_repeat_rate', 'team_repeat_rate_20',
+        # opponent
+        f'opp_points_{start_goalie_opp_window}g_pct',
+    ]
+
+
+start_goalie_model_features = start_goalie_feature_list()
 
 # color tuple format is (B, G, R)
 team_info = {

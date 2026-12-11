@@ -5,7 +5,7 @@ import constants as cons
 import utils.nhl_utils as nhlu
 import utils.skl_utils as sklu
 
-from datetime import datetime as dt
+from datetime import datetime as dt, timedelta
 from postseason import playoffs
 from schedule import clean_schedule_df
 from utils.file_utils import csvLoad
@@ -65,6 +65,12 @@ def todate_predict():
         mlflow_live_perf_log(playoff_df, today_dt)
 
         mlflow.end_run()
+
+
+def yesterday_predict():
+    '''Run historic inference for the previous calendar day without prompting.'''
+    yesterday = dt.today() - timedelta(days=1)
+    historic_predict(today_dt=yesterday.strftime(cons.date_format_yyyy_mm_dd))
 
 
 def historic_predict(today_dt=None):

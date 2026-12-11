@@ -198,3 +198,4 @@ task_board.txt
 # mlflow
 mlflow.db
 mlruns/
+test.py
