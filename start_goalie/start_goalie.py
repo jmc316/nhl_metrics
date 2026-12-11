@@ -98,12 +98,13 @@ def predict_starting_goalies_simple(sched_df, player_df, season_type, term_out=T
     return sched_df
 
 
-def build_start_goalie_df(sched_df):
+def build_start_goalie_df(sched_df, term_out=True):
     '''
     Builds the candidate goalie DataFrame (one row per candidate goalie per team-game) with all model features.
 
     Parameters:
     sched_df (pd.DataFrame): The DataFrame containing the schedule data, including the backup goalie columns.
+    term_out (bool, optional): Whether to print progress messages.
 
     Returns:
     start_goalie_df (pd.DataFrame): The candidate rows with the features, labeled 1/0 for played games and NaN for unplayed games.
@@ -154,7 +155,7 @@ def build_start_goalie_df(sched_df):
     start_goalie_df = pd.concat([home_df, away_df]).sort_values([cons.team_name_col, cons.starttime_est_col]).reset_index(drop=True)
 
     # get the current rostered goalies for each team
-    print('Fetching current rostered goalies...')
+    if term_out: print('Fetching current rostered goalies...')
     team_goalies_dict = {}
     for team in nhlc.nhl_client.teams.teams():
         goalies = nhlc.nhl_client.teams.team_roster(team_abbr=team['abbr'], season=cons.cur_season_name)['goalies']
@@ -163,11 +164,13 @@ def build_start_goalie_df(sched_df):
     start_goalie_df = sgf.add_possible_starters(start_goalie_df, team_goalies_dict)
 
     # add all features for the XGB model
+    if term_out: print('Updating xgb feature data...')
     start_goalie_df = sgf.goalie_feats(start_goalie_df)
     start_goalie_df = sgf.pool_feats(start_goalie_df)
     start_goalie_df = sgf.team_feats(start_goalie_df)
     start_goalie_df = sgf.opp_feats(start_goalie_df)
 
+    if term_out: print('xgb feature data updated.\n')
     return start_goalie_df
 
 
@@ -253,7 +256,7 @@ def run_start_goalie_inference():
     predict_start_goalie_probs(_load_start_goalie_features())
 
 
-def predict_starting_goalies(sched_df, *, simulate=True, save_predictions=True):
+def predict_starting_goalies(sched_df, *, simulate=True, save_predictions=True, term_out=True):
     '''
     Builds and scores goalie candidates with the champion for a schedule that needs on-demand prediction.
 
@@ -277,7 +280,7 @@ def predict_starting_goalies(sched_df, *, simulate=True, save_predictions=True):
         sched_df.loc[no_game_id, cons.game_id_col] = temp_ids
         sched_df[cons.game_id_col] = sched_df[cons.game_id_col].astype('int64')
 
-    start_goalie_df = build_start_goalie_df(sched_df)
+    start_goalie_df = build_start_goalie_df(sched_df, term_out=term_out)
 
     scored_df = predict_start_goalie_probs(start_goalie_df, simulate=simulate, save_predictions=save_predictions)
     sched_df = merge_predicted_starters(sched_df, scored_df)

@@ -336,7 +336,7 @@ def playoff_spot_predictions(today_dt, n=100, to_csv=True, seed=42):
     # run n simulations of the season and count the number of times each team finishes in each playoff seed across all simulations;
     # this will allow us to calculate the probabilities of each team making the playoffs and their likely seed
     for i in range(n):
-        print(f'\nSimulation {i+1} of {n}...')
+        print(f'\nSIMULATION {i+1} OF {n}...')
         feature_df.loc[feature_df[cons.starttime_est_col] >= reset_dt, cons.home_team_win_col] = None
         season_results_df, model = predict_season(False, True, today_dt, feature_df, term_out=False, model=model)
         season_results_points = nhlu.assign_game_points(season_results_df.loc[season_results_df[cons.game_type_col]==2])

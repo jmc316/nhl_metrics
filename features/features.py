@@ -120,7 +120,7 @@ def feat_update(data_df=None, term_out=True, save_feat_data=False, verbose=False
     pd.DataFrame: Merged feature dataframe with all features updated.
     '''
 
-    if term_out: print('Updating all feature data...')
+    if term_out: print('Updating skl feature data...')
 
     sched_feat_df, _ = sched_features_update(data_df, verbose)
     team_feat_df, _ = team_features_update(data_df, verbose)
@@ -139,7 +139,7 @@ def feat_update(data_df=None, term_out=True, save_feat_data=False, verbose=False
 
     feature_df = feature_data_update(sched_feat_df, team_feat_df, player_feat_df, goalie_feat_df, save_feat_data)
 
-    if term_out: print('All feature data updated.\n')
+    if term_out: print('skl feature data updated.\n')
 
     feature_df.sort_values(by=cons.starttime_est_col, inplace=True)
 
