@@ -55,7 +55,7 @@ def test_daily_update_uses_saved_goalie_features_and_predictions(monkeypatch, tm
     monkeypatch.setattr(start_goalie.sgs, 'simulate_future_probs', simulation)
     game_features = Mock()
     monkeypatch.setattr(features, 'feat_update', game_features)
-    for name in ('train_model', 'yesterday_predict', 'todate_predict'):
+    for name in ('update_odds_file', 'train_model', 'yesterday_predict', 'todate_predict'):
         monkeypatch.setattr(daily_update, name, Mock())
 
     daily_update.main()
