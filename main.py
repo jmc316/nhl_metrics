@@ -1,5 +1,6 @@
-from schedule import sched_update
+from schedule import load_sched_df, prepare_sched_df_features, sched_update
 from features.features import feat_update
+from start_goalie.start_goalie import build_start_goalie_df, predict_starting_goalies, train_start_goalie_model
 from trn_inf import train_model, run_inference, update_playoff_spot_probabilities
 
 
@@ -24,8 +25,11 @@ def main():
             case '1': # 'Update Schedule Data'
                 sched_update()
             case '2': # 'Update Feature Data'
-                feat_update(save_feat_data=True, verbose=True)
+                sched_df = prepare_sched_df_features(load_sched_df())
+                feat_update(predict_starting_goalies(sched_df), save_feat_data=True, verbose=True)
             case '3': # 'Train Model'
+                sched_df = prepare_sched_df_features(load_sched_df())
+                train_start_goalie_model(build_start_goalie_df(sched_df))
                 train_model()
             case '4': # 'Run Inference'
                 run_inference()

@@ -6,7 +6,9 @@ import start_goalie.start_goalie_feats as sgf
 import start_goalie.start_goalie_sim as sgs
 import start_goalie.start_goalie_xgb as sgx
 from nhl_client import get_team_goalies
-from utils.file_utils import csvSave
+from pathlib import Path
+from schedule import load_sched_df, prepare_sched_df_features
+from utils.file_utils import csvLoad
 
 
 def predict_starting_goalies_simple(sched_df, player_df, season_type, term_out=True):
@@ -113,13 +115,14 @@ def build_start_goalie_df(sched_df):
 
     # create base per-game starting goalie df
     base_cols = [cons.game_id_col, cons.season_name_col, cons.game_type_col, cons.venue_col, cons.starttime_est_col]
+    played = sched_df[cons.last_period_col].notna()
     home_df = sched_df[base_cols].assign(
         teamName=sched_df[cons.home_team_name_col],
         opp=sched_df[cons.away_team_name_col],
         is_home=1,
         points_for=np.where(sched_df[cons.home_team_score_col] > sched_df[cons.away_team_score_col], 2, np.where(sched_df[cons.last_period_col].isin(['OT', 'SO']), 1, 0)),
-        starter_id=sched_df[cons.home_goalie_id_col],
-        starter_name=sched_df[cons.home_goalie_name_col],
+        starter_id=sched_df[cons.home_goalie_id_col].where(played),
+        starter_name=sched_df[cons.home_goalie_name_col].where(played),
         toi=sched_df[cons.home_toi_secs_col],
         sa=sched_df[cons.home_tot_shots_against_col],
         saves=sched_df[cons.home_tot_saves_col],
@@ -135,8 +138,8 @@ def build_start_goalie_df(sched_df):
         opp=sched_df[cons.home_team_name_col],
         is_home=0,
         points_for=np.where(sched_df[cons.away_team_score_col] > sched_df[cons.home_team_score_col], 2, np.where(sched_df[cons.last_period_col].isin(['OT', 'SO']), 1, 0)),
-        starter_id=sched_df[cons.away_goalie_id_col],
-        starter_name=sched_df[cons.away_goalie_name_col],
+        starter_id=sched_df[cons.away_goalie_id_col].where(played),
+        starter_name=sched_df[cons.away_goalie_name_col].where(played),
         toi=sched_df[cons.away_toi_secs_col],
         sa=sched_df[cons.away_tot_shots_against_col],
         saves=sched_df[cons.away_tot_saves_col],
@@ -167,34 +170,100 @@ def build_start_goalie_df(sched_df):
     return start_goalie_df
 
 
-def train_start_goalie_model(sched_df):
+def train_start_goalie_model(start_goalie_df):
     '''
     Trains the starting goalie model on all completed games and registers it in MLflow, promoting it to champion if it passes the sanity check.
 
     Parameters:
-    sched_df (pd.DataFrame): The DataFrame containing the schedule data, including the backup goalie columns.
+    start_goalie_df (pd.DataFrame): The candidate rows returned by build_start_goalie_df.
 
     Returns:
     BaggedSoftmaxModel: The trained model.
     '''
 
-    return sgx.model_train(build_start_goalie_df(sched_df), save_model=True)
+    return sgx.model_train(start_goalie_df, save_model=True)
 
 
-def predict_starting_goalies(sched_df, today_dt, train_model=True):
+def predict_start_goalie_probs(start_goalie_df, *, simulate=True, save_predictions=True):
+    '''Score the prepared candidate rows with the registered champion and optionally save their probabilities.'''
+    model = sgx.load_champion_model()
+    future_probs = None
+    if simulate:
+        played = start_goalie_df[cons.start_goalie_label_col].notna()
+        regular_season = start_goalie_df[cons.game_type_col] == 2
+        if (regular_season & ~played & start_goalie_df['starter_id'].notna()).any():
+            print('Simulating the remaining regular-season schedule...')
+            future_probs = sgs.simulate_future_probs(start_goalie_df.loc[played | regular_season], model)
+    scored_df = sgx.add_start_probabilities(start_goalie_df.copy(), model, future_probs=future_probs)
+    if save_predictions:
+        _save_start_goalie_data(scored_df, cons.start_goalie_predictions_folder, cons.goalie_start_filename)
+    return scored_df
+
+
+def _save_start_goalie_data(data_df, folder, filename):
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    for season, season_df in data_df.groupby(cons.season_name_col, sort=False):
+        season_df.to_csv(folder / filename.format(season=season), index=False)
+
+
+def _load_start_goalie_data(folder, filename):
+    folder = Path(folder)
+    pattern = filename.format(season='*')
+    season_files = sorted(folder.glob(pattern))
+    if not season_files:
+        raise FileNotFoundError(f'No {pattern} files found in {folder}')
+    return pd.concat([csvLoad(folder, path.name) for path in season_files], ignore_index=True)
+
+
+def load_start_goalie_predictions():
+    '''Load the seasonal predictions saved from the schedule.'''
+    return _load_start_goalie_data(cons.start_goalie_predictions_folder, cons.goalie_start_filename)
+
+
+def _load_start_goalie_features():
+    candidates = _load_start_goalie_data(cons.start_goalie_feature_sets_folder, cons.goalie_start_features_filename)
+    candidates[cons.starttime_est_col] = pd.to_datetime(candidates[cons.starttime_est_col], format='mixed')
+    return candidates.sort_values([cons.team_name_col, cons.starttime_est_col], kind='stable', ignore_index=True)
+
+
+def update_start_goalie_features():
+    '''Build goalie candidate features from the stored schedule and save one file per season.'''
+    sched_df = prepare_sched_df_features(load_sched_df())
+    start_goalie_df = build_start_goalie_df(sched_df)
+    _save_start_goalie_data(start_goalie_df, cons.start_goalie_feature_sets_folder, cons.goalie_start_features_filename)
+
+
+def train_daily_start_goalie_model():
+    '''Train from the saved season feature files only if regular-season games remain.'''
+    sched_df = load_sched_df()
+    current_season = sched_df[cons.season_name_col] == sched_df[cons.season_name_col].max()
+    regular_games_left = current_season & (sched_df[cons.game_type_col] == 2) & sched_df[cons.last_period_col].isna()
+    if regular_games_left.any():
+        train_start_goalie_model(_load_start_goalie_features())
+    else:
+        print('No regular-season games remain; using the registered starting goalie model.')
+
+
+def run_start_goalie_inference():
+    '''Score the saved season feature files and write one prediction CSV per season.'''
+    predict_start_goalie_probs(_load_start_goalie_features())
+
+
+def predict_starting_goalies(sched_df, *, simulate=True, save_predictions=True):
     '''
-    Predicts the starting goalies for each team based on the provided set of starting goalies and player data.
+    Builds and scores goalie candidates with the champion for a schedule that needs on-demand prediction.
 
     Parameters:
     sched_df (pd.DataFrame): The DataFrame containing the schedule data.
-    today_dt (datetime): The current date used for saving predictions.
-    train_model (bool, optional): Whether to train a new model (default: True). If False, the champion model is loaded from MLflow and only predicts.
+    simulate (bool, optional): Whether to roll forward any unplayed regular-season games.
+    save_predictions (bool, optional): Whether to write the seasonal prediction CSVs.
 
     Returns:
     sched_df (pd.DataFrame): The updated schedule DataFrame with predicted starting goalies.
     '''
 
-    # projected playoff games have no game id, but the candidate rows and the simulation are keyed on it,
+    # projected playoff games have no game id, but the model groups candidates by game id,
     # so give them temporary unique ids that are removed again before returning
     orig_game_ids = sched_df[cons.game_id_col].copy()
     no_game_id = orig_game_ids.isna().to_numpy()
@@ -207,15 +276,8 @@ def predict_starting_goalies(sched_df, today_dt, train_model=True):
 
     start_goalie_df = build_start_goalie_df(sched_df)
 
-    # train the model and add start probabilities to the DataFrame; in the playoffs, only predict with the champion model
-    model = sgx.model_train(start_goalie_df, save_model=False) if train_model else sgx.load_champion_model()
-    # roll the schedule forward so features of later games build on simulated starters; must run before the label is filled
-    print('Simulating the remaining schedule...')
-    future_probs = sgs.simulate_future_probs(start_goalie_df, model)
-    start_goalie_df = sgx.add_start_probabilities(start_goalie_df, model, future_probs=future_probs)
-    csvSave(start_goalie_df, cons.season_pred_folder.format(date=today_dt), cons.goalie_start_filename.format(date=today_dt))
-
-    sched_df = merge_predicted_starters(sched_df, start_goalie_df)
+    scored_df = predict_start_goalie_probs(start_goalie_df, simulate=simulate, save_predictions=save_predictions)
+    sched_df = merge_predicted_starters(sched_df, scored_df)
     sched_df[cons.game_id_col] = orig_game_ids.to_numpy()
 
     return sched_df

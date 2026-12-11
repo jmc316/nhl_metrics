@@ -8,6 +8,8 @@ from features.feat_team import team_features_update
 from features.feat_player import player_features_update
 from features.feat_goalie import goalie_features_update
 from features.feat_schedule import sched_features_update
+from schedule import load_sched_df, prepare_sched_df_features
+from start_goalie.start_goalie import load_start_goalie_predictions, merge_predicted_starters
 
 
 def feature_data_update(sched_feat_df, team_feat_df, player_feat_df, goalie_feat_df, save_feat_data):
@@ -36,11 +38,14 @@ def feature_data_update(sched_feat_df, team_feat_df, player_feat_df, goalie_feat
 
     if save_feat_data:
         sched_df.sort_values(by=[cons.game_id_col, cons.starttime_est_col, cons.home_team_name_col], inplace=True)
-        for season in sched_df[cons.season_name_col].unique():
-            season_df = sched_df[sched_df[cons.season_name_col] == season]
-            csvSave(season_df, cons.season_feature_sets_folder, cons.feat_data_filename.format(season=season))
+        _save_season_features(sched_df, cons.season_feature_sets_folder, cons.feat_data_filename)
 
     return sched_df
+
+
+def _save_season_features(data_df, folder, filename):
+    for season, season_df in data_df.groupby(cons.season_name_col, sort=False):
+        csvSave(season_df, folder, filename.format(season=season))
 
 
 def clean_feature_df(data_df):
@@ -93,6 +98,13 @@ def feature_data_load():
     return feat_df
 
 
+def update_game_features():
+    '''Save game-outcome features using the stored schedule and seasonal goalie predictions.'''
+    sched_df = prepare_sched_df_features(load_sched_df())
+    scored_goalies = load_start_goalie_predictions()
+    feat_update(merge_predicted_starters(sched_df, scored_goalies), save_feat_data=True, verbose=True)
+
+
 def feat_update(data_df=None, term_out=True, save_feat_data=False, verbose=False, player_value_formula=None):
     '''
     Rebuild schedule, team, player, and goalie features and merge them into one feature dataframe.
@@ -114,6 +126,16 @@ def feat_update(data_df=None, term_out=True, save_feat_data=False, verbose=False
     team_feat_df, _ = team_features_update(data_df, verbose)
     player_feat_df, _ = player_features_update(data_df, verbose, player_value_formula=player_value_formula)
     goalie_feat_df, _ = goalie_features_update(data_df, verbose)
+
+    # The individual builders only save their own files when they load the schedule themselves.
+    if save_feat_data and data_df is not None and not data_df.empty:
+        for feature_set, folder, filename in (
+            (sched_feat_df, cons.sched_features_folder, cons.sched_features_filename),
+            (team_feat_df, cons.team_features_folder, cons.team_features_filename),
+            (player_feat_df, cons.player_features_folder, cons.player_features_filename),
+            (goalie_feat_df, cons.goalie_features_folder, cons.goalie_features_filename),
+        ):
+            _save_season_features(feature_set, folder, filename)
 
     feature_df = feature_data_update(sched_feat_df, team_feat_df, player_feat_df, goalie_feat_df, save_feat_data)
 

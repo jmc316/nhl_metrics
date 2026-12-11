@@ -98,8 +98,8 @@ python main.py
 
 The menu offers:
   1. Update Schedule Data (pulls results and future games from the NHL API and refreshes odds)
-  2. Update Feature Data
-  3. Train Model (walk-forward validation, final fit, MLflow logging and registration)
+  2. Update Feature Data (predicts starters with the registered goalie champion first)
+  3. Train Model (trains and registers both models in MLflow; requires saved game-outcome features)
   4. Run Inference:
      - Update to-date predictions
      - Update historic predictions (as-of date)
@@ -107,12 +107,30 @@ The menu offers:
   5. Playoff Spot Probability (to-date or as-of date; prompts for simulation count n)
   6. Exit
 
-To run the whole pipeline without the menu (schedule update, feature update, model
-training, yesterday's predictions, then today's predictions):
+To run the whole pipeline without the menu:
 
 ```bash
 python daily_update.py
 ```
+
+The daily update calls standalone steps in order:
+
+| Step | Output folder |
+| --- | --- |
+| `sched_update` | `output/season_schedules` |
+| `update_start_goalie_features` | `output/start_goalie_feature_sets` |
+| `run_start_goalie_inference` | `output/start_goalie_predictions` |
+| `update_game_features` | `output/season_feature_sets` |
+| `yesterday_predict` and `todate_predict` | `output/season_predictions` |
+
+Goalie candidate features are saved as one `{season}_start_goalie_feature_data.csv`
+per season. Goalie training and inference load and combine those files. Training is
+skipped once no regular-season games remain. Inference uses the registered
+champion and simulates only unplayed regular-season games. Goalie predictions are
+saved as `{season}_start_goalie_predictions.csv` and overwritten on refresh.
+Playoff rounds score starters directly in memory without writing goalie
+prediction or feature CSVs. The sklearn feature step reads the saved seasonal
+predictions alongside the schedule without modifying the schedule CSVs.
 
 ### MLflow Dashboard
 
