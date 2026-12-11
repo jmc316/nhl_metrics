@@ -95,7 +95,7 @@ class BaggedSoftmaxModel(mlflow.pyfunc.PythonModel):
     def get_params(self):
         return {**_BOOSTER_PARAMS, 'objective': 'group_softmax', 'n_estimators': self.n_rounds, 'seeds': str(self.seeds)}
 
-    def predict(self, context, model_input):
+    def predict(self, context, model_input: pd.DataFrame) -> pd.Series:
         '''MLflow entry point: the input holds the features plus the gameId and teamName columns.'''
         return pd.Series(self.predict_proba(model_input), index=model_input.index)
 

@@ -7,7 +7,6 @@ import nhl_client as nhlc
 import utils.player_feat_utils as pl_ut
 
 from zoneinfo import ZoneInfo
-from odds import update_odds_file
 from datetime import datetime as dt
 from utils.file_utils import csvLoad, csvSave
 
@@ -145,10 +144,6 @@ def sched_update():
     ##############################################
     ### 4. SAVE ALL UPDATED SCHEDULES TO CSV FILES
     ##############################################
-
-    # update the odds file
-    sched_df[cons.starttime_est_col] = pd.to_datetime(sched_df[cons.starttime_utc_col]).dt.tz_convert(cons.est_tz)
-    update_odds_file(sched_df)
 
     # create a list of the files to save
     seasons_to_update = []

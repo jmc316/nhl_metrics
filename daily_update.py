@@ -1,3 +1,4 @@
+from odds import update_odds_file
 from schedule import sched_update
 from features.features import update_game_features
 from trn_inf import train_model, yesterday_predict, todate_predict
@@ -7,6 +8,9 @@ from start_goalie.start_goalie import run_start_goalie_inference, train_daily_st
 def main():
     print('\n--- UPDATING SCHEDULE ---')
     sched_update()
+
+    print('\n--- UPDATING ODDS DATA ---')
+    update_odds_file()
 
     print('\n--- CREATING STARTING GOALIE FEATURES ---')
     update_start_goalie_features()
