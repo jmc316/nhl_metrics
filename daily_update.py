@@ -32,6 +32,7 @@ def main():
     yesterday_predict()
 
     print('\n--- TODAY\'S GAME PREDICTIONS ---')
+
     todate_predict()
 
 
