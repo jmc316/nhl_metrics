@@ -14,10 +14,20 @@ from utils.file_utils import csvLoad, csvSave
 matplotlib.use('Agg')
 
 
+def picks_home(odds_data):
+    '''
+    Returns a boolean Series that is True where the model picks the home team (higher win probability). Ties go to the
+    side with the higher American odds.
+    '''
+
+    home_prob, away_prob = odds_data[cons.home_win_prob_col], odds_data[cons.away_win_prob_col]
+    return (home_prob > away_prob) | ((home_prob == away_prob) & (odds_data[cons.home_odds_col] >= odds_data[cons.away_odds_col]))
+
+
 def add_kelly_columns(odds_data):
     '''
     Adds net odds, expected value, and full/half/quarter Kelly stake fractions to a data frame of predictions with
-    American odds. Only the side with the higher American odds (the underdog) is considered, and a stake fraction is
+    American odds. Only the side the model picks (higher win probability) is considered, and a stake fraction is
     only set when that side has positive expected value.
 
     Parameters:
@@ -31,16 +41,15 @@ def add_kelly_columns(odds_data):
     odds_data.loc[odds_data[cons.home_odds_col] < 0, cons.home_net_odds_col] = 100 / abs(odds_data[cons.home_odds_col])
     odds_data.loc[odds_data[cons.away_odds_col] > 0, cons.away_net_odds_col] = odds_data[cons.away_odds_col] / 100
     odds_data.loc[odds_data[cons.away_odds_col] < 0, cons.away_net_odds_col] = 100 / abs(odds_data[cons.away_odds_col])
-    odds_data.loc[odds_data[cons.home_odds_col] > odds_data[cons.away_odds_col], cons.expected_value_col] = odds_data[cons.home_win_prob_col] * odds_data[cons.home_net_odds_col] - odds_data[cons.away_win_prob_col]
-    odds_data.loc[odds_data[cons.away_odds_col] > odds_data[cons.home_odds_col], cons.expected_value_col] = odds_data[cons.away_win_prob_col] * odds_data[cons.away_net_odds_col] - odds_data[cons.home_win_prob_col]
+    pick_home = picks_home(odds_data)
+    odds_data.loc[pick_home, cons.expected_value_col] = odds_data[cons.home_win_prob_col] * odds_data[cons.home_net_odds_col] - odds_data[cons.away_win_prob_col]
+    odds_data.loc[~pick_home, cons.expected_value_col] = odds_data[cons.away_win_prob_col] * odds_data[cons.away_net_odds_col] - odds_data[cons.home_win_prob_col]
 
     kelly_full_col = cons.kelly_per_col.format(size='full')
     kelly_hlf_col = cons.kelly_per_col.format(size='hlf')
     kelly_qtr_col = cons.kelly_per_col.format(size='qtr')
-    odds_data.loc[(odds_data[cons.home_odds_col] > odds_data[cons.away_odds_col]) &
-                  (odds_data[cons.expected_value_col] > 0), kelly_full_col] = (odds_data[cons.home_net_odds_col]*odds_data[cons.home_win_prob_col] - odds_data[cons.away_win_prob_col]) / odds_data[cons.home_net_odds_col]
-    odds_data.loc[(odds_data[cons.home_odds_col] < odds_data[cons.away_odds_col]) &
-                  (odds_data[cons.expected_value_col] > 0), kelly_full_col] = (odds_data[cons.away_net_odds_col]*odds_data[cons.away_win_prob_col] - odds_data[cons.home_win_prob_col]) / odds_data[cons.away_net_odds_col]
+    odds_data.loc[pick_home & (odds_data[cons.expected_value_col] > 0), kelly_full_col] = odds_data[cons.expected_value_col] / odds_data[cons.home_net_odds_col]
+    odds_data.loc[~pick_home & (odds_data[cons.expected_value_col] > 0), kelly_full_col] = odds_data[cons.expected_value_col] / odds_data[cons.away_net_odds_col]
     odds_data[kelly_qtr_col] = odds_data[kelly_full_col] / 4
     odds_data[kelly_hlf_col] = odds_data[kelly_full_col] / 2
 
@@ -288,9 +297,9 @@ def new_pred_disp(pred_df, today_dt, half_kelly_bankroll, qtr_kelly_bankroll):
         print(f'No recommended plays for {today_dt}\n')
     else:
         print(f'Recommended plays for {today_dt}:')
-        for _, row in fut_odds_data.iterrows():
-            # the stake is sized for the higher-odds side, so that is the side to display
-            if row[cons.home_odds_col] > row[cons.away_odds_col]:
+        for (_, row), home_picked in zip(fut_odds_data.iterrows(), picks_home(fut_odds_data)):
+            # the stake is sized for the side the model picks
+            if home_picked:
                 odds_str = f"{row[cons.home_odds_col]:.0f}" if row[cons.home_odds_col] < 0 else f"+{row[cons.home_odds_col]:.0f}"
                 print(f"{row[cons.away_team_name_col]} at {row[cons.home_team_name_col].upper()} ({odds_str})")
                 print(f"\tModel Prediction: {row[cons.home_win_prob_col]:.2f}; Value: {row[cons.expected_value_col]:.2f}")
