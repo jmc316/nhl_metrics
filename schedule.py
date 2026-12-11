@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from odds import update_odds_file
 from datetime import datetime as dt
 from utils.file_utils import csvLoad, csvSave
-from start_goalie.start_goalie import predict_starting_goalies_simple
+from start_goalie.start_goalie import predict_starting_goalies
 
 
 def sched_update():
@@ -136,7 +136,7 @@ def sched_update():
     sched_df = pd.concat([sched_df_act, sched_df_missing, sched_df_future], ignore_index=True)
 
     # front fill missing schedule data for future games
-    sched_df = fill_fut_sched_data(sched_df, season_type=2)
+    sched_df = fill_fut_sched_data(sched_df, today_dt, season_type=2)
 
     sched_df.sort_values(by=cons.starttime_utc_col, inplace=True)
     sched_df.reset_index(drop=True, inplace=True)
@@ -167,12 +167,13 @@ def sched_update():
     return sched_df
 
 
-def fill_fut_sched_data(sched_df, season_type, term_out=True):
+def fill_fut_sched_data(sched_df, today_dt, season_type, term_out=True):
     '''
-    Fills in future schedule data for the given season type by predicting lineups and starting goalies.
+    Fills in future schedule data for the given season type by predicting lineups and starting goalies based on today's date.
 
     Parameters:
     sched_df (pd.DataFrame): The DataFrame containing the schedule data.
+    today_dt (datetime): The current date used for predicting future games.
     season_type (int): The type of the season (e.g., regular season, playoffs).
     term_out (bool, optional): Whether to print terminal output (default: True).
 
@@ -188,7 +189,7 @@ def fill_fut_sched_data(sched_df, season_type, term_out=True):
     sched_df = nhlc.fill_future_lineup(sched_df, player_df=player_df, season_type=season_type, term_out=term_out)
 
     # predict starting goalies for future games based on historical data
-    sched_df = predict_starting_goalies_simple(sched_df, player_df=player_df, term_out=term_out, season_type=season_type)
+    sched_df = predict_starting_goalies(sched_df, today_dt)
 
     return sched_df
 
