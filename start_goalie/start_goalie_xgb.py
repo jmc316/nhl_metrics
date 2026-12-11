@@ -1,3 +1,5 @@
+import logging
+import warnings
 import mlflow
 import mlflow.pyfunc
 import mlflow.xgboost
@@ -16,6 +18,8 @@ mlflow.set_tracking_uri("sqlite:///mlflow.db")
 
 # one row per candidate goalie per team-game; probabilities are normalized within each of these groups
 _GROUP_KEYS = [cons.game_id_col, cons.team_name_col]
+# the CloudPickle/signature-validation messages are expected for a custom python_model object
+logging.getLogger('mlflow.pyfunc').setLevel(logging.ERROR)
 
 
 _BOOSTER_PARAMS = {
@@ -278,14 +282,17 @@ def model_train(start_goalie_df, feature_list=None, save_model=True):
             model_input = covered_df[feature_list + _GROUP_KEYS].copy()
             model_input[feature_list] = model_input[feature_list].astype('float64')
             model_input.columns = model_input.columns.astype(object)
-            signature = infer_signature(model_input, final_model.predict_proba(covered_df))
-            mlflow_info = mlflow.pyfunc.log_model(
-                name='model',
-                python_model=final_model,
-                signature=signature,
-                input_example=model_input.head(5),
-                registered_model_name=cons.start_goalie_mlflow_model_name,
-            )
+            # game_id is an int key that is never missing at inference, so the integer-column hint doesn't apply
+            with warnings.catch_warnings():
+                warnings.filterwarnings('ignore', message='Hint: Inferred schema contains integer column')
+                signature = infer_signature(model_input, final_model.predict_proba(covered_df))
+                mlflow_info = mlflow.pyfunc.log_model(
+                    name='model',
+                    python_model=final_model,
+                    signature=signature,
+                    input_example=model_input.head(5),
+                    registered_model_name=cons.start_goalie_mlflow_model_name,
+                )
 
             # only promote the new version to champion if it passes the sanity check
             promote, promote_reason = should_promote(totals['log_loss'], totals['top1_accuracy'], totals['baseline_top1_accuracy'])

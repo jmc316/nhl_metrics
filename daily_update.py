@@ -6,7 +6,7 @@ from start_goalie.start_goalie import run_start_goalie_inference, train_daily_st
 
 
 def main():
-    """Run the daily stages in order; each stage reads its inputs from disk or MLflow."""
+
     print('\n--- UPDATING SCHEDULE ---')
     sched_update()
 
@@ -32,7 +32,6 @@ def main():
     yesterday_predict()
 
     print('\n--- TODAY\'S GAME PREDICTIONS ---')
-
     todate_predict()
 
 

@@ -300,7 +300,7 @@ def create_season_df(season_name, from_csv=True, to_csv=False, debug=False):
     return season_sched
 
 
-def playoff_spot_predictions(today_dt, n=100, to_csv=True):
+def playoff_spot_predictions(today_dt, n=100, to_csv=True, seed=42):
     '''
     Predicts the playoff spots for each team based on the current season's results and simulations.
 
@@ -308,10 +308,15 @@ def playoff_spot_predictions(today_dt, n=100, to_csv=True):
     today_dt (str): The current date in 'YYYY-MM-DD' format.
     n (int, optional): The number of simulations to run (default: 100).
     to_csv (bool, optional): Whether to save the results to CSV (default: True).
+    seed (int, optional): Seed for the simulated game outcomes so results are reproducible (default: 42). None leaves the RNG unseeded.
 
     Returns:
     count_df (pd.DataFrame): The DataFrame containing the count of playoff seeds for each team across all simulations.
     '''
+
+    # model_inference draws simulated outcomes from the global numpy RNG
+    if seed is not None:
+        np.random.seed(seed)
 
     # initialize dataframe to store the count of playoff seeds for each team across all simulations; this will be used to calculate the probabilities of each team making the playoffs and their likely seed
     count_df = pd.DataFrame(columns=[cons.team_name_col, cons.div_1_val, cons.div_2_val, cons.div_3_val, cons.wc_1_val, cons.wc_2_val, cons.missed_val, cons.make_r2_val, cons.make_r3_val, cons.make_cup_final_val, cons.win_cup_val])
