@@ -119,6 +119,7 @@ def goalie_feats(start_goalie_df):
 
     out = {name: np.full(n, np.nan) for name in [
         'days_since_last_start', 'games_since_last_start', 'dressed_last_game', 'prev_start_gaa', 'prev_start_save_pct', 'prev_start_pulled',
+        'start_streak', 'shots_last_7d', 'toi_last_7d', 'team_b2b_repeat_rate', 'team_rest_repeat_rate', 'team_repeat_rate_20',
         *[f'start_share_last_{w}_games' for w in windows], *[f'starts_last_{d}_days' for d in day_windows]]}
 
     starter_mask = (s[cons.start_goalie_label_col] == 1).to_numpy()
@@ -153,6 +154,31 @@ def goalie_feats(start_goalie_df):
             dressed = (prev >= 0) & ((goalies[game_rows] == goalies[prev_idx]) | (goalies[game_rows] == backups[prev_idx]))
             out['dressed_last_game'][game_rows] = dressed
 
+            # whether each start repeated the team's previous starter, split by back-to-back or rested
+            starter_seq = goalies[team_starts]
+            repeat = np.concatenate([[np.nan], (starter_seq[1:] == starter_seq[:-1]).astype(float)])
+            start_dates = start_times.astype('datetime64[D]')
+            is_b2b = np.concatenate([[False], (start_dates[1:] - start_dates[:-1]).astype(int) == 1])
+            known = ~np.isnan(repeat)
+            cum = lambda v: np.concatenate([[0.0], np.cumsum(v)])
+            b2b_n, b2b_hit = cum(known & is_b2b), cum(np.where(known & is_b2b, repeat, 0.0))
+            rest_n, rest_hit = cum(known & ~is_b2b), cum(np.where(known & ~is_b2b, repeat, 0.0))
+            all_n, all_hit = cum(known), cum(np.where(known, repeat, 0.0))
+            run = np.ones(len(starter_seq), dtype=int)
+            for j in range(1, len(run)):
+                run[j] = run[j - 1] + 1 if starter_seq[j] == starter_seq[j - 1] else 1
+
+            i = np.searchsorted(start_times, times[game_rows], side='left')
+            lo = np.maximum(i - 20, 0)
+            window_n = all_n[i] - all_n[lo]
+            # smoothed toward 0.5 for teams with few observations
+            out['team_b2b_repeat_rate'][game_rows] = (b2b_hit[i] + 1.5) / (b2b_n[i] + 3)
+            out['team_rest_repeat_rate'][game_rows] = (rest_hit[i] + 1.5) / (rest_n[i] + 3)
+            out['team_repeat_rate_20'][game_rows] = np.where(window_n >= 3, (all_hit[i] - all_hit[lo]) / np.maximum(window_n, 1), np.nan)
+            prev_run = np.where(i > 0, run[np.maximum(i - 1, 0)], 0)
+            prev_starter = starter_seq[np.maximum(i - 1, 0)]
+            out['start_streak'][game_rows] = np.where((i > 0) & (goalies[game_rows] == prev_starter), prev_run, 0)
+
         for goalie in pd.unique(goalies[game_rows]):
             rows = positions[has_goalie[positions] & (goalies[positions] == goalie)]
             g_starts = team_starts[goalies[team_starts] == goalie]
@@ -166,6 +192,8 @@ def goalie_feats(start_goalie_df):
                     out[f'start_share_last_{w}_games'][rows] = 0.0
                 for d in day_windows:
                     out[f'starts_last_{d}_days'][rows] = 0
+                out['shots_last_7d'][rows] = 0.0
+                out['toi_last_7d'][rows] = 0.0
                 continue
             g_pos = np.searchsorted(start_times, g_times, side='left')  # team game number of each start
             t = times[rows]
@@ -185,13 +213,20 @@ def goalie_feats(start_goalie_df):
                 delta = np.timedelta64(d, 'D')
                 out[f'starts_last_{d}_days'][rows] = k - np.searchsorted(g_times, t - delta, side='left')
 
+            # workload over the goalie's starts in the previous 7 days
+            lo7 = np.searchsorted(g_times, t - np.timedelta64(7, 'D'), side='left')
+            cum_sa = np.concatenate([[0.0], np.nan_to_num(sa[g_starts]).cumsum()])
+            cum_toi = np.concatenate([[0.0], np.nan_to_num(toi[g_starts]).cumsum()])
+            out['shots_last_7d'][rows] = cum_sa[k] - cum_sa[lo7]
+            out['toi_last_7d'][rows] = cum_toi[k] - cum_toi[lo7]
+
             out['prev_start_gaa'][rows] = last_known(gaa[g_starts], k)
             out['prev_start_save_pct'][rows] = last_known(save_pct[g_starts], k)
             out['prev_start_pulled'][rows] = np.nan_to_num(last_known(pulled[g_starts], k), nan=0.0)
 
     result = pd.DataFrame(out, index=s.index)
     result['is_started_prev_game'] = (result['games_since_last_start'] == 0).astype(int)
-    for col in ['days_since_last_start', 'games_since_last_start', 'prev_start_pulled', 'dressed_last_game']:
+    for col in ['days_since_last_start', 'games_since_last_start', 'prev_start_pulled', 'dressed_last_game', 'start_streak']:
         result[col] = result[col].fillna(cap if col.endswith('last_start') else 0).astype(int)
     for d in day_windows:
         result[f'starts_last_{d}_days'] = result[f'starts_last_{d}_days'].fillna(0).astype(int)

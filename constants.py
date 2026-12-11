@@ -287,6 +287,7 @@ start_goalie_share_windows = [5, 10, 20, 40] # game windows for the goalie's sha
 start_goalie_day_windows = [7, 14] # day windows for the goalie's number of recent starts
 start_goalie_opp_window = 20 # game window for the opponent's rolling Corsi% and points%
 start_goalie_gap_cap = 14 # cap for days and games since the goalie's last start
+start_goalie_bag_seeds = [42, 1, 7, 3, 11] # seeds of the boosters whose probabilities are averaged
 
 
 def start_goalie_feature_list():
@@ -297,8 +298,10 @@ def start_goalie_feature_list():
         *[f'start_share_last_{w}_games' for w in start_goalie_share_windows if w != 20],
         *[f'starts_last_{d}_days' for d in start_goalie_day_windows],
         'prev_start_gaa', 'prev_start_save_pct', 'prev_start_pulled',
+        'start_streak', 'shots_last_7d', 'toi_last_7d',
         # team
         'team_rest_days', 'season_game_number', 'is_home',
+        'team_b2b_repeat_rate', 'team_rest_repeat_rate', 'team_repeat_rate_20',
         # opponent
         f'opp_points_{start_goalie_opp_window}g_pct',
     ]

@@ -1,4 +1,5 @@
 import mlflow
+import mlflow.pyfunc
 import mlflow.xgboost
 
 import numpy as np
@@ -17,29 +18,85 @@ mlflow.set_tracking_uri("sqlite:///mlflow.db")
 _GROUP_KEYS = [cons.game_id_col, cons.team_name_col]
 
 
-def init_model(random_state_in=None):
+_BOOSTER_PARAMS = {
+    'max_depth': 5,
+    'learning_rate': 0.05,
+    'subsample': 0.8,
+    'colsample_bytree': 0.8,
+    'min_child_weight': 5,
+    'n_jobs': -1,
+    'disable_default_eval_metric': 1,
+}
+_N_ROUNDS = 500
+
+
+def _group_ids(df):
+    '''Integer id of each row's team-game, numbered in order of first appearance.'''
+    return pd.factorize(pd.MultiIndex.from_frame(df[_GROUP_KEYS]))[0]
+
+
+def _softmax_objective(group_ids):
+    '''Custom XGBoost objective: a softmax over each team-game's candidates, so exactly one goalie starts per game.'''
+    n_groups = group_ids.max() + 1
+
+    def objective(scores, dtrain):
+        label = dtrain.get_label()
+        group_max = np.full(n_groups, -np.inf)
+        np.maximum.at(group_max, group_ids, scores)
+        exp = np.exp(scores - group_max[group_ids])
+        prob = exp / np.bincount(group_ids, exp, n_groups)[group_ids]
+        return prob - label, np.maximum(prob * (1 - prob), 1e-6)
+
+    return objective
+
+
+class BaggedSoftmaxModel(mlflow.pyfunc.PythonModel):
     '''
-    Construct the XGBClassifier that scores how likely each candidate goalie is to start a team's game.
-
-    Parameters:
-    random_state_in (int, optional): Seed for reproducibility. Defaults to None.
-
-    Returns:
-    xgb.XGBClassifier: The unfitted model.
+    Scores each candidate goalie's chance of starting the team's game. Each booster is trained with a softmax over
+    the team-game's candidates, and the normalized probabilities are averaged across boosters trained with different seeds.
     '''
 
-    return xgb.XGBClassifier(
-        objective='binary:logistic',
-        n_estimators=500,
-        max_depth=5,
-        learning_rate=0.05,
-        subsample=0.8,
-        colsample_bytree=0.8,
-        min_child_weight=5,
-        eval_metric='logloss',
-        random_state=random_state_in,
-        n_jobs=-1,
-    )
+    def __init__(self, seeds=None, n_rounds=_N_ROUNDS):
+        self.seeds = list(seeds) if seeds is not None else list(cons.start_goalie_bag_seeds)
+        self.n_rounds = n_rounds
+        self.feature_list = []
+        self.boosters = []
+
+    def fit(self, df, feature_list, label=cons.start_goalie_label_col):
+        '''Trains one booster per seed on rows that are complete team-games with a label.'''
+        self.feature_list = list(feature_list)
+        # the objective needs each team-game's rows to be contiguous
+        df = df.sort_values(_GROUP_KEYS, kind='stable')
+        dtrain = xgb.DMatrix(df[self.feature_list].astype('float64'), label=df[label].to_numpy())
+        objective = _softmax_objective(_group_ids(df))
+        self.boosters = [xgb.train({**_BOOSTER_PARAMS, 'seed': seed}, dtrain, self.n_rounds, obj=objective) for seed in self.seeds]
+        return self
+
+    def predict_proba(self, df):
+        '''Start probability of every row, summing to 1 within each team-game.'''
+        dmatrix = xgb.DMatrix(df[self.feature_list].astype('float64'))
+        keys = [df[key].to_numpy() for key in _GROUP_KEYS]
+        probs = []
+        for booster in self.boosters:
+            margin = pd.Series(booster.predict(dmatrix, output_margin=True), index=df.index)
+            exp = np.exp(margin - margin.groupby(keys).transform('max'))
+            probs.append(exp / exp.groupby(keys).transform('sum'))
+        return np.mean(probs, axis=0)
+
+    @property
+    def feature_importances_(self):
+        '''Average normalized gain importance of each feature across the boosters.'''
+        gains = np.array([[booster.get_score(importance_type='gain').get(name, 0.0) for name in self.feature_list]
+                          for booster in self.boosters])
+        gains = gains / gains.sum(axis=1, keepdims=True)
+        return gains.mean(axis=0)
+
+    def get_params(self):
+        return {**_BOOSTER_PARAMS, 'objective': 'group_softmax', 'n_estimators': self.n_rounds, 'seeds': str(self.seeds)}
+
+    def predict(self, context, model_input):
+        '''MLflow entry point: the input holds the features plus the gameId and teamName columns.'''
+        return pd.Series(self.predict_proba(model_input), index=model_input.index)
 
 
 def score_team_games(val_df, probs):
@@ -101,14 +158,14 @@ def _covered_rows(df):
     return df[df[cons.start_goalie_covered_col] == 1]
 
 
-def walk_forward_validate(actual_df, feature_list, random_state_in=42):
+def walk_forward_validate(actual_df, feature_list, seeds=None):
     '''
     Train on all seasons before season N and validate on season N, for every season after the first.
 
     Parameters:
     actual_df (pd.DataFrame): Candidate rows for completed games, with the label column filled in.
     feature_list (list): Feature column names to train on.
-    random_state_in (int, optional): Seed for the models. Defaults to 42.
+    seeds (list, optional): Seeds of the bagged boosters. Defaults to cons.start_goalie_bag_seeds.
 
     Returns:
     tuple: (fold_results_df, totals) where totals are the fold metrics weighted by the number of validation games.
@@ -125,9 +182,8 @@ def walk_forward_validate(actual_df, feature_list, random_state_in=42):
         season_df = actual_df[actual_df[cons.season_name_col] == seasons[i]]
         val_df = _covered_rows(season_df)
 
-        val_model = init_model(random_state_in)
-        val_model.fit(train_df[feature_list].astype('float64'), train_df[label])
-        probs = val_model.predict_proba(val_df[feature_list].astype('float64'))[:, 1]
+        val_model = BaggedSoftmaxModel(seeds).fit(train_df, feature_list)
+        probs = val_model.predict_proba(val_df)
 
         metrics = team_game_metrics(score_team_games(val_df, probs))
         # coverage is the share of all completed games whose starter the candidate rule found
@@ -190,9 +246,7 @@ def model_train(start_goalie_df, feature_list=None, save_model=True):
 
     print('\nFinalizing model data...')
     covered_df = _covered_rows(actual_df)
-    X_all, y_all = covered_df[feature_list].astype('float64'), covered_df[label]
-    final_model = init_model(random_state_in=42)
-    final_model.fit(X_all, y_all)
+    final_model = BaggedSoftmaxModel().fit(covered_df, feature_list)
 
     if save_model:
         # pass the experiment explicitly; mlflow.set_experiment would redirect the sklearn model's runs
@@ -217,15 +271,16 @@ def model_train(start_goalie_df, feature_list=None, save_model=True):
                 'importance': final_model.feature_importances_,
             }).sort_values('importance', ascending=False), 'feature_importance.json')
 
-            # object-typed columns avoid an MLflow signature failure with pandas' string column index
-            X_log = X_all.copy()
-            X_log.columns = X_log.columns.astype(object)
-            signature = infer_signature(X_log, final_model.predict_proba(X_log))
-            mlflow_info = mlflow.xgboost.log_model(
-                final_model,
+            # the model needs the game keys to group candidates, so they are part of the input signature
+            model_input = covered_df[feature_list + _GROUP_KEYS].copy()
+            model_input[feature_list] = model_input[feature_list].astype('float64')
+            model_input.columns = model_input.columns.astype(object)
+            signature = infer_signature(model_input, final_model.predict_proba(covered_df))
+            mlflow_info = mlflow.pyfunc.log_model(
                 name='model',
+                python_model=final_model,
                 signature=signature,
-                input_example=X_log.head(5),
+                input_example=model_input.head(5),
                 registered_model_name=cons.start_goalie_mlflow_model_name,
             )
 
@@ -262,9 +317,8 @@ def add_start_probabilities(start_goalie_df, model, feature_list=None):
     if feature_list is None:
         feature_list = cons.start_goalie_model_features
 
-    raw = model.predict_proba(start_goalie_df[feature_list].astype('float64'))[:, 1]
-    prob = pd.Series(raw, index=start_goalie_df.index)
-    start_goalie_df[cons.start_goalie_prob_col] = prob / prob.groupby([start_goalie_df[key] for key in _GROUP_KEYS]).transform('sum')
+    raw = model.predict_proba(start_goalie_df)
+    start_goalie_df[cons.start_goalie_prob_col] = raw
 
     # unplayed games have no label yet, so fill it with the predicted start probability
     label = cons.start_goalie_label_col

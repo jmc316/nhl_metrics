@@ -57,7 +57,9 @@ def test_model_train_beats_previous_starter_baseline():
     df = _candidate_df()
     model = sgx.model_train(df, feature_list=FEATURES, save_model=False)
     _, totals = sgx.walk_forward_validate(df, FEATURES)
-    assert model.predict_proba(df[FEATURES].astype('float64')).shape == (len(df), 2)
+    probs = model.predict_proba(df)
+    assert probs.shape == (len(df),)
+    assert np.allclose(pd.Series(probs).groupby([df[cons.game_id_col], df[cons.team_name_col]]).sum(), 1.0)
     assert totals['coverage'] == 1.0
     assert totals['top1_accuracy'] > 0.95
     assert totals['top1_accuracy'] > totals['baseline_top1_accuracy']
