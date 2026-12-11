@@ -212,10 +212,7 @@ def refresh_odds(odds_df):
 
 def update_odds_file():
     '''
-    Updates the odds file with the latest odds data for upcoming games.
-
-    Parameters:
-    sched_df (pd.DataFrame): The schedule DataFrame containing game information.
+    Reads the saved schedule to update final scores, then refreshes upcoming lines in the odds CSV.
 
     Returns:
     pd.DataFrame: The updated odds DataFrame.

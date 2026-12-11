@@ -6,31 +6,32 @@ from start_goalie.start_goalie import run_start_goalie_inference, train_daily_st
 
 
 def main():
+    """Run the daily stages in order; each stage reads its inputs from disk or MLflow."""
     print('\n--- UPDATING SCHEDULE ---')
     sched_update()
 
     print('\n--- UPDATING ODDS DATA ---')
     update_odds_file()
 
-    print('\n--- CREATING STARTING GOALIE FEATURES ---')
+    print('\n--- UPDATING XGB FEATURES ---')
     update_start_goalie_features()
 
-    print('\n--- TRAINING STARTING GOALIE MODEL ---')
+    print('\n--- TRAINING XGB MODEL ---')
     train_daily_start_goalie_model()
 
     print('\n--- PREDICTING STARTING GOALIES ---')
     run_start_goalie_inference()
 
-    print('\n--- UPDATING FEATURES ---')
+    print('\n--- UPDATING SKL FEATURES ---')
     update_game_features()
 
-    print('\n--- TRAINING MODEL ---')
+    print('\n--- TRAINING SKL MODEL ---')
     train_model()
 
-    print('\n--- YESTERDAY\'S PREDICTIONS ---')
+    print('\n--- YESTERDAY\'S GAME PREDICTIONS ---')
     yesterday_predict()
 
-    print('\n--- TODAY\'S PREDICTIONS ---')
+    print('\n--- TODAY\'S GAME PREDICTIONS ---')
     todate_predict()
 
 

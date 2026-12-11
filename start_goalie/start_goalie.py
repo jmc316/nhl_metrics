@@ -115,6 +115,7 @@ def build_start_goalie_df(sched_df):
 
     # create base per-game starting goalie df
     base_cols = [cons.game_id_col, cons.season_name_col, cons.game_type_col, cons.venue_col, cons.starttime_est_col]
+    # A schedule can already contain projected starter IDs; only completed games provide labels.
     played = sched_df[cons.last_period_col].notna()
     home_df = sched_df[base_cols].assign(
         teamName=sched_df[cons.home_team_name_col],
@@ -193,6 +194,7 @@ def predict_start_goalie_probs(start_goalie_df, *, simulate=True, save_predictio
         regular_season = start_goalie_df[cons.game_type_col] == 2
         if (regular_season & ~played & start_goalie_df['starter_id'].notna()).any():
             print('Simulating the remaining regular-season schedule...')
+            # Keep completed playoff games as history, but score unplayed playoff games without simulation.
             future_probs = sgs.simulate_future_probs(start_goalie_df.loc[played | regular_season], model)
     scored_df = sgx.add_start_probabilities(start_goalie_df.copy(), model, future_probs=future_probs)
     if save_predictions:
@@ -223,6 +225,7 @@ def load_start_goalie_predictions():
 
 def _load_start_goalie_features():
     candidates = _load_start_goalie_data(cons.start_goalie_feature_sets_folder, cons.goalie_start_features_filename)
+    # Reconstruct chronological team histories across season files before scoring.
     candidates[cons.starttime_est_col] = pd.to_datetime(candidates[cons.starttime_est_col], format='mixed')
     return candidates.sort_values([cons.team_name_col, cons.starttime_est_col], kind='stable', ignore_index=True)
 

@@ -44,8 +44,10 @@ def _softmax_objective(group_ids):
         label = dtrain.get_label()
         group_max = np.full(n_groups, -np.inf)
         np.maximum.at(group_max, group_ids, scores)
+        # Subtract each group's maximum so exponentiation stays finite without changing the softmax.
         exp = np.exp(scores - group_max[group_ids])
         prob = exp / np.bincount(group_ids, exp, n_groups)[group_ids]
+        # XGBoost takes one Hessian value per row, so use the diagonal of the grouped Hessian.
         return prob - label, np.maximum(prob * (1 - prob), 1e-6)
 
     return objective

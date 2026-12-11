@@ -96,6 +96,7 @@ def simulate_future_probs(start_goalie_df, model, n_sims=None, history_games=Non
     average_start = starts[_STAT_COLS].mean()
 
     history = _universes(history, n_sims)
+    # Batch each team's nth future game together, even when teams play on different dates.
     future[_STEP] = future.groupby(team_col)[time_col].rank(method='dense').astype(int)
     future = _universes(future, n_sims)
 
@@ -108,6 +109,7 @@ def simulate_future_probs(start_goalie_df, model, n_sims=None, history_games=Non
         scored = current.iloc[len(history):].copy()
         prob = pd.Series(model.predict_proba(scored), index=scored.index)
 
+        # Average model probabilities; sampled winners only advance each simulation's history.
         for orig_idx, p in zip(scored[_ORIG_IDX], prob):
             prob_sum[orig_idx] = prob_sum.get(orig_idx, 0.0) + p
 

@@ -197,6 +197,7 @@ def goalie_feats(start_goalie_df):
                 continue
             g_pos = np.searchsorted(start_times, g_times, side='left')  # team game number of each start
             t = times[rows]
+            # Left bounds exclude the current puck drop, even when the row is a known historical starter.
             i = np.searchsorted(start_times, t, side='left')  # team starts played before each row
             k = np.searchsorted(g_times, t, side='left')  # this goalie's starts before each row
             last = np.maximum(k - 1, 0)

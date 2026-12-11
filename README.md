@@ -73,6 +73,27 @@ Permutation importance and pairwise feature correlations (>|0.7|) are also print
 
 For each predicted game, a SHAP waterfall chart is generated via `explain_predictions()` in [utils/skl_utils.py](utils/skl_utils.py), showing how each feature pushed the predicted home win probability up or down from the model's baseline. These are saved alongside the day's other prediction artifacts as `shap_{home}_{away}_{date}.png` under output/season_predictions/{date}/.
 
+### Starting Goalie Model
+
+[The XGBoost goalie model](start_goalie/start_goalie_xgb.py) scores one row per
+candidate goalie per team-game. Historical candidates are goalies who started
+or backed up in the team's previous five games; future candidates come from
+current NHL rosters. The model uses recent starts, workload, prior-start
+performance, team usage patterns, rest, and opponent strength. Five boosters
+trained with different seeds average their probabilities, which sum to 1 within
+each team-game.
+
+Walk-forward validation trains on prior seasons and reports top-pick accuracy,
+candidate coverage, and log loss. Games whose actual starter wasn't in the
+historical candidate pool are excluded from fitting. The all-games log loss
+still counts them, assigning the missed starter a probability of 0.01.
+
+For the remaining regular-season schedule, [the simulator](start_goalie/start_goalie_sim.py)
+rolls forward 20 times by default. Each run samples a starter and backup for
+each team's next game, so later games use updated rest and start histories.
+The final probabilities average the scores across runs, not the sampled picks.
+The game-outcome features use each team's highest-probability starter.
+
 ## Requirements
 
 - Python 3.12+ (required by the pinned `shap` release)
@@ -97,7 +118,7 @@ python main.py
 ```
 
 The menu offers:
-  1. Update Schedule Data (pulls results and future games from the NHL API and refreshes odds)
+  1. Update Schedule Data (pulls results and future games from the NHL API; does not refresh odds)
   2. Update Feature Data (predicts starters with the registered goalie champion first)
   3. Train Model (trains and registers both models in MLflow; requires saved game-outcome features)
   4. Run Inference:
@@ -113,14 +134,18 @@ To run the whole pipeline without the menu:
 python daily_update.py
 ```
 
-The daily update calls standalone steps in order:
+The daily update calls standalone steps in order. They share saved files and
+registered models rather than passing data in memory:
 
-| Step | Output folder |
+| Step | Output |
 | --- | --- |
 | `sched_update` | `output/season_schedules` |
+| `update_odds_file` | `util_data/all_time_schedule_odds.csv` |
 | `update_start_goalie_features` | `output/start_goalie_feature_sets` |
+| `train_daily_start_goalie_model` | MLflow: `start_goalie_xgb_model` |
 | `run_start_goalie_inference` | `output/start_goalie_predictions` |
 | `update_game_features` | `output/season_feature_sets` |
+| `train_model` | MLflow: `skl_rf_model` |
 | `yesterday_predict` and `todate_predict` | `output/season_predictions` |
 
 Goalie candidate features are saved as one `{season}_start_goalie_feature_data.csv`
@@ -145,9 +170,11 @@ to the SQLite database even when the dashboard is off.
 
 ### Model Versioning And Monitoring
 
-Everything is tracked in MLflow (experiment `nhl_metrics`, store `mlflow.db`).
+Both models use the local `mlflow.db` tracking store. The game-outcome model
+uses the `nhl_metrics` experiment; the starting-goalie model uses
+`nhl_metrics_start_goalie`.
 
-**Versioning**
+**Game-outcome versioning**
   - Each training run logs validation metrics (Brier, log loss, constant-rate
     baseline), params, SHAP and permutation importance, and registers the model
     as `skl_rf_model`.
@@ -164,6 +191,17 @@ from mlflow import MlflowClient
 MlflowClient().set_registered_model_alias("skl_rf_model", "champion", <version>)
 ```
 
+**Starting-goalie versioning**
+  - Training registers `start_goalie_xgb_model` and logs walk-forward metrics
+    and feature importance. After the first promotion, a new version must beat
+    the previous-starter baseline in top-pick accuracy and stay within 2% of
+    the champion's covered-games log loss, when that metric is available.
+  - Both regular-season and playoff inference require a compatible
+    `BaggedSoftmaxModel` version tagged with the `champion` alias. If the alias
+    still points to the old single XGBoost classifier, train and promote a
+    compatible version before running inference. Only load model artifacts
+    from a trusted registry and artifact store.
+
 **Monitoring**
   - Each prediction pass (`todate_predict`, `historic_predict`) opens an `inf_` run
     that logs live metrics from saved predictions vs. actual results:
@@ -178,10 +216,10 @@ MlflowClient().set_registered_model_alias("skl_rf_model", "champion", <version>)
 
 ## Automatic Odds Updates (Free)
 
-Every schedule update (menu option 1 or `daily_update.py`) also refreshes upcoming
-NHL moneylines from [The Odds API](https://the-odds-api.com/) and writes them to
-`util_data/all_time_schedule_odds.csv` (`update_odds_file()` in [odds.py](odds.py),
-called from `sched_update()` in [schedule.py](schedule.py)). The saved odds feed the
+After the schedule update, `daily_update.py` calls `update_odds_file()` in
+[odds.py](odds.py) as a separate step. It reads scores from the saved schedule,
+refreshes upcoming NHL moneylines from [The Odds API](https://the-odds-api.com/),
+and writes to `util_data/all_time_schedule_odds.csv`. The saved odds feed the
 Kelly-criterion returns tracking and the per-game bet sizing printed with each
 prediction run (see [pred_returns.py](pred_returns.py)). Only the free `h2h`
 (moneyline) endpoint is used; no historical odds are pulled.
@@ -191,8 +229,9 @@ prediction run (see [pred_returns.py](pred_returns.py)). Only the free `h2h`
 The endpoint URL and sportsbook are set in [constants.py](constants.py) (`odds_url`,
 `odds_book`). The API key is read from the `ODDS_API_KEY` environment variable
 (`odds_api_key`) and must never be committed. [odds.py](odds.py) has no
-command-line entry point, so there is no odds-only command; run a schedule update
-to refresh odds.
+command-line entry point. To refresh only the odds from the saved schedule,
+run `python -c "from odds import update_odds_file; update_odds_file()"` from the
+project root.
 
 1. Get a free API key at <https://the-odds-api.com/#get-access> (500 credits/month).
 2. Set the key in your environment, for example in PowerShell for the current session:
@@ -273,14 +312,14 @@ Trained models are stored in the MLflow registry (`mlflow.db`, `mlruns/`), not a
 ## Project Structure (Key Files)
 
 - main.py: terminal entry point
-- daily_update.py: non-interactive full pipeline (schedule, features, training, predictions)
+- daily_update.py: non-interactive orchestration for schedule, odds, and both models
 - trn_inf.py: training and inference workflows behind the menu, including MLflow logging
 - predict.py: season prediction and playoff spot simulation functions
-- schedule.py: schedule/results updates (also triggers the odds refresh)
+- schedule.py: schedule/results updates
 - odds.py: The Odds API moneyline refresh
 - pred_returns.py: Kelly-criterion returns tracking and bet sizing
 - analyze.py: prediction accuracy, live performance metrics, and alerts
-- start_goalie.py: starting goalie prediction
+- start_goalie/: starting-goalie candidates and features, XGBoost training and inference, and schedule simulation
 - constants.py: shared column names, paths, thresholds, and odds settings
 - postseason/: playoff series and bracket simulation logic (playoffs.py, playoff_matchup.py)
 - comp_vision/: OpenCV image rendering (final standings, playoff tree, playoff probability)
@@ -289,11 +328,11 @@ Trained models are stored in the MLflow registry (`mlflow.db`, `mlruns/`), not a
 - utils/: shared file, NHL, and player-feature helpers
 - param_tuning/: hyperparameter and player-value grid search scripts
 - nhl_client.py: NHL API access
-- indiv_create_player_database.py, indiv_geolocate.py: one-off data backfill scripts (player database, venue geolocation)
+- indiv_files/: one-off data backfill scripts (backup goalies, player database, venue geolocation)
 - util_data/: static reference data (odds history, venue geolocations)
 
 ## Notes
 
 - First runs can take longer because schedule data, features, and models are generated and cached to output/.
-- Prediction artifacts are written to dated folders under output/season_predictions/.
+- Game-outcome predictions are written to dated folders under output/season_predictions/. Starting-goalie predictions use season-based files under output/start_goalie_predictions/.
 - To run the pipeline without the UI, execute daily_update.py.
