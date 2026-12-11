@@ -8,6 +8,7 @@ import utils.skl_utils as sklu
 from datetime import datetime as dt
 from postseason import playoffs
 from schedule import clean_schedule_df
+from start_goalie.start_goalie import train_start_goalie_model
 from utils.file_utils import csvLoad
 from analyze import live_performance_metrics, live_alerts
 from pred_returns import daily_probability, new_pred_disp
@@ -296,5 +297,8 @@ def train_model():
 
     # train the model on the training set and save the model to a file for future use
     _ = sklu.model_train(processed_df, feature_list, save_model=True)
+
+    # train and register the starting goalie model, which the playoff predictions load instead of retraining
+    train_start_goalie_model(feature_df)
 
     print('Model training execution complete.\n')

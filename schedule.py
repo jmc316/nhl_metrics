@@ -188,8 +188,8 @@ def fill_fut_sched_data(sched_df, today_dt, season_type, term_out=True):
     # front fill lineup data based on current lineup availability
     sched_df = nhlc.fill_future_lineup(sched_df, player_df=player_df, season_type=season_type, term_out=term_out)
 
-    # predict starting goalies for future games based on historical data
-    sched_df = predict_starting_goalies(sched_df, today_dt)
+    # predict starting goalies for future games based on historical data; the playoffs only predict with the champion model
+    sched_df = predict_starting_goalies(sched_df, today_dt, train_model=(season_type != 3))
 
     return sched_df
 
@@ -246,7 +246,9 @@ def load_sched_df_features(feat_set_label=None):
                           cons.away_ev_goals_against_col, cons.away_sh_shots_against_col, cons.away_sh_saves_col,
                           cons.away_sh_goals_against_col, cons.away_pp_shots_against_col, cons.away_pp_saves_col,
                           cons.away_pp_goals_against_col, cons.away_tot_shots_against_col, cons.away_tot_saves_col,
-                          cons.away_tot_goals_against_col, cons.away_decision_col])
+                          cons.away_tot_goals_against_col, cons.away_decision_col,
+                          cons.home_backup_name_col, cons.home_backup_id_col,
+                          cons.away_backup_name_col, cons.away_backup_id_col])
     if feat_set_label == 'player':
         col_order.extend([cons.home_lineup_col, cons.away_lineup_col])
     

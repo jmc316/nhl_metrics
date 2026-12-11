@@ -3,6 +3,7 @@ import pandas as pd
 import constants as cons
 import nhl_client as nhlc
 import start_goalie.start_goalie_feats as sgf
+import start_goalie.start_goalie_sim as sgs
 import start_goalie.start_goalie_xgb as sgx
 from nhl_client import get_team_goalies
 from utils.file_utils import csvSave
@@ -95,16 +96,15 @@ def predict_starting_goalies_simple(sched_df, player_df, season_type, term_out=T
     return sched_df
 
 
-def predict_starting_goalies(sched_df, today_dt):
+def build_start_goalie_df(sched_df):
     '''
-    Predicts the starting goalies for each team based on the provided set of starting goalies and player data.
+    Builds the candidate goalie DataFrame (one row per candidate goalie per team-game) with all model features.
 
     Parameters:
-    sched_df (pd.DataFrame): The DataFrame containing the schedule data.
-    today_dt (datetime): The current date used for saving predictions.
+    sched_df (pd.DataFrame): The DataFrame containing the schedule data, including the backup goalie columns.
 
     Returns:
-    sched_df (pd.DataFrame): The updated schedule DataFrame with predicted starting goalies.
+    start_goalie_df (pd.DataFrame): The candidate rows with the features, labeled 1/0 for played games and NaN for unplayed games.
     '''
 
     # if there are any NULL start times, fill them with the timezone converted UTC start time
@@ -127,8 +127,8 @@ def predict_starting_goalies(sched_df, today_dt):
         decision=sched_df[cons.home_decision_col],
         corsi_for=sched_df[cons.home_shot_og_col]+sched_df[cons.home_shot_miss_col]+sched_df[cons.home_shot_blk_col],
         corsi_against=sched_df[cons.away_shot_og_col]+sched_df[cons.away_shot_miss_col]+sched_df[cons.away_shot_blk_col],
-        backup_name=sched_df['home_backup_name'],
-        backup_id=sched_df['home_backup_id'],
+        backup_name=sched_df[cons.home_backup_name_col],
+        backup_id=sched_df[cons.home_backup_id_col],
         )
     away_df = sched_df[base_cols].assign(
         teamName=sched_df[cons.away_team_name_col],
@@ -144,8 +144,8 @@ def predict_starting_goalies(sched_df, today_dt):
         decision=sched_df[cons.away_decision_col],
         corsi_against=sched_df[cons.home_shot_og_col]+sched_df[cons.home_shot_miss_col]+sched_df[cons.home_shot_blk_col],
         corsi_for=sched_df[cons.away_shot_og_col]+sched_df[cons.away_shot_miss_col]+sched_df[cons.away_shot_blk_col],
-        backup_name=sched_df['away_backup_name'],
-        backup_id=sched_df['away_backup_id']
+        backup_name=sched_df[cons.away_backup_name_col],
+        backup_id=sched_df[cons.away_backup_id_col]
     )
     start_goalie_df = pd.concat([home_df, away_df]).sort_values([cons.team_name_col, cons.starttime_est_col]).reset_index(drop=True)
 
@@ -164,12 +164,59 @@ def predict_starting_goalies(sched_df, today_dt):
     start_goalie_df = sgf.team_feats(start_goalie_df)
     start_goalie_df = sgf.opp_feats(start_goalie_df)
 
-    # train the model and add start probabilities to the DataFrame
-    model = sgx.model_train(start_goalie_df, save_model=False)
-    start_goalie_df = sgx.add_start_probabilities(start_goalie_df, model)
+    return start_goalie_df
+
+
+def train_start_goalie_model(sched_df):
+    '''
+    Trains the starting goalie model on all completed games and registers it in MLflow, promoting it to champion if it passes the sanity check.
+
+    Parameters:
+    sched_df (pd.DataFrame): The DataFrame containing the schedule data, including the backup goalie columns.
+
+    Returns:
+    BaggedSoftmaxModel: The trained model.
+    '''
+
+    return sgx.model_train(build_start_goalie_df(sched_df), save_model=True)
+
+
+def predict_starting_goalies(sched_df, today_dt, train_model=True):
+    '''
+    Predicts the starting goalies for each team based on the provided set of starting goalies and player data.
+
+    Parameters:
+    sched_df (pd.DataFrame): The DataFrame containing the schedule data.
+    today_dt (datetime): The current date used for saving predictions.
+    train_model (bool, optional): Whether to train a new model (default: True). If False, the champion model is loaded from MLflow and only predicts.
+
+    Returns:
+    sched_df (pd.DataFrame): The updated schedule DataFrame with predicted starting goalies.
+    '''
+
+    # projected playoff games have no game id, but the candidate rows and the simulation are keyed on it,
+    # so give them temporary unique ids that are removed again before returning
+    orig_game_ids = sched_df[cons.game_id_col].copy()
+    no_game_id = orig_game_ids.isna().to_numpy()
+    if no_game_id.any():
+        sched_df = sched_df.copy()
+        temp_ids = orig_game_ids.max() + 1 + np.arange(no_game_id.sum())
+        sched_df[cons.game_id_col] = orig_game_ids.to_numpy(dtype='float64')
+        sched_df.loc[no_game_id, cons.game_id_col] = temp_ids
+        sched_df[cons.game_id_col] = sched_df[cons.game_id_col].astype('int64')
+
+    start_goalie_df = build_start_goalie_df(sched_df)
+
+    # train the model and add start probabilities to the DataFrame; in the playoffs, only predict with the champion model
+    model = sgx.model_train(start_goalie_df, save_model=False) if train_model else sgx.load_champion_model()
+    # roll the schedule forward so features of later games build on simulated starters; must run before the label is filled
+    print('Simulating the remaining schedule...')
+    future_probs = sgs.simulate_future_probs(start_goalie_df, model)
+    start_goalie_df = sgx.add_start_probabilities(start_goalie_df, model, future_probs=future_probs)
     csvSave(start_goalie_df, cons.season_pred_folder.format(date=today_dt), cons.goalie_start_filename.format(date=today_dt))
 
     sched_df = merge_predicted_starters(sched_df, start_goalie_df)
+    sched_df[cons.game_id_col] = orig_game_ids.to_numpy()
 
     return sched_df
 

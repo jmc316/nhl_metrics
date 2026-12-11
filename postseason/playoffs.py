@@ -247,7 +247,7 @@ def playoff_tree_predictions(regular_season_df, season_results_df, today_dt, ter
             series_in_progress = []  # reset series in progress list for the next round of playoffs
 
         # update the features for the new rows in the df
-        playoff_df = fill_fut_sched_data(playoff_df, season_type=3, term_out=term_out)
+        playoff_df = fill_fut_sched_data(playoff_df, today_dt, season_type=3, term_out=term_out)
         playoff_df = ft.feat_update(playoff_df, save_feat_data=False, verbose=False, term_out=term_out)
 
         # predict games for this playoff round one day at a time

@@ -28,6 +28,7 @@ _BOOSTER_PARAMS = {
     'disable_default_eval_metric': 1,
 }
 _N_ROUNDS = 500
+_champion_cache = {}
 
 
 def _group_ids(df):
@@ -299,14 +300,16 @@ def model_train(start_goalie_df, feature_list=None, save_model=True):
     return final_model
 
 
-def add_start_probabilities(start_goalie_df, model, feature_list=None):
+def add_start_probabilities(start_goalie_df, model, feature_list=None, future_probs=None):
     '''
     Score every candidate row with the trained model and store each goalie's chance of starting the team's game.
 
     Parameters:
     start_goalie_df (pd.DataFrame): One row per candidate goalie per team-game with the model features.
-    model (xgb.XGBClassifier): The fitted model returned by model_train.
+    model: The fitted model returned by model_train.
     feature_list (list, optional): Feature column names the model was trained on. Defaults to cons.start_goalie_model_features.
+    future_probs (pd.Series, optional): Simulated start probabilities of unplayed candidate rows, indexed like
+        start_goalie_df. They replace the single-step model probabilities of those rows.
 
     Returns:
     pd.DataFrame: start_goalie_df with cons.start_goalie_prob_col added. Probabilities sum to 1 within each team-game.
@@ -318,13 +321,32 @@ def add_start_probabilities(start_goalie_df, model, feature_list=None):
         feature_list = cons.start_goalie_model_features
 
     raw = model.predict_proba(start_goalie_df)
-    start_goalie_df[cons.start_goalie_prob_col] = raw
+    start_goalie_df[cons.start_goalie_prob_col] = np.asarray(raw, dtype='float64')
+    if future_probs is not None:
+        start_goalie_df.loc[future_probs.index, cons.start_goalie_prob_col] = future_probs
 
     # unplayed games have no label yet, so fill it with the predicted start probability
     label = cons.start_goalie_label_col
     start_goalie_df[label] = start_goalie_df[label].fillna(start_goalie_df[cons.start_goalie_prob_col])
 
     return start_goalie_df
+
+def load_champion_model():
+    '''
+    Load the champion starting goalie model from MLflow so it can predict without retraining. The loaded model is
+    cached by version, since the playoff simulations request it once per simulated season.
+
+    Returns:
+    BaggedSoftmaxModel: The champion model.
+    '''
+
+    version = MlflowClient().get_model_version_by_alias(cons.start_goalie_mlflow_model_name, cons.mlflow_champion_alias).version
+    if version not in _champion_cache:
+        _champion_cache.clear()
+        _champion_cache[version] = mlflow.pyfunc.load_model(
+            f'models:/{cons.start_goalie_mlflow_model_name}/{version}').unwrap_python_model()
+    return _champion_cache[version]
+
 
 def get_champion_validation_metrics():
     '''

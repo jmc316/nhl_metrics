@@ -130,6 +130,10 @@ home_goalie_name_col = 'home_goalie_name'
 away_goalie_name_col = 'away_goalie_name'
 home_goalie_id_col = 'home_goalie_id'
 away_goalie_id_col = 'away_goalie_id'
+home_backup_name_col = 'home_backup_name'
+away_backup_name_col = 'away_backup_name'
+home_backup_id_col = 'home_backup_id'
+away_backup_id_col = 'away_backup_id'
 home_starter_col = 'home_starter'
 away_starter_col = 'away_starter'
 home_toi_secs_col = 'home_toi_secs'
@@ -219,7 +223,9 @@ goalie_feature_cols = sched_feature_cols + [home_goalie_name_col, away_goalie_na
                                             home_pp_goals_against_col, away_pp_goals_against_col,
                                             home_tot_shots_against_col, away_tot_shots_against_col,
                                             home_tot_saves_col, away_tot_saves_col, home_tot_goals_against_col,
-                                            away_tot_goals_against_col, home_decision_col, away_decision_col]
+                                            away_tot_goals_against_col, home_decision_col, away_decision_col,
+                                            home_backup_name_col, home_backup_id_col, away_backup_name_col,
+                                            away_backup_id_col]
 player_feature_cols = sched_feature_cols + [home_lineup_col, away_lineup_col]
 
 # the current list of features used in the feature and model creation
@@ -288,6 +294,8 @@ start_goalie_day_windows = [7, 14] # day windows for the goalie's number of rece
 start_goalie_opp_window = 20 # game window for the opponent's rolling Corsi% and points%
 start_goalie_gap_cap = 14 # cap for days and games since the goalie's last start
 start_goalie_bag_seeds = [42, 1, 7, 3, 11] # seeds of the boosters whose probabilities are averaged
+start_goalie_n_sims = 20 # simulations that roll the schedule forward to predict future starters
+start_goalie_sim_history_games = 45 # team games of history before the season start kept in each simulation; must cover the longest share window
 
 
 def start_goalie_feature_list():
