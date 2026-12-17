@@ -245,6 +245,8 @@ season_sched_folder = output_folder + 'season_schedules/'
 pbp_data_folder = output_folder + 'pbp_data/'
 start_goalie_feature_sets_folder = output_folder + 'start_goalie_feature_sets/'
 start_goalie_predictions_folder = output_folder + 'start_goalie_predictions/'
+xgoal_feature_sets_folder = output_folder + 'xgoal_feature_sets/'
+xgoal_predictions_folder = output_folder + 'xgoal_predictions/'
 season_feature_sets_folder = output_folder + 'season_feature_sets/'
 sched_features_folder = season_feature_sets_folder + 'sched_features/'
 sched_features_filename = '{season}_sched_features.csv'
@@ -277,6 +279,8 @@ pred_ret_filename = 'prediction_returns_{date_since}_to_{today_dt}.csv'
 shap_filename = 'shap_{home}_{away}_{date}.png'
 goalie_start_filename = '{season}_start_goalie_predictions.csv'
 goalie_start_features_filename = '{season}_start_goalie_feature_data.csv'
+xgoal_features_filename = '{season}_xgoal_features.csv'
+xgoal_predictions_filename = '{season}_xgoal_predictions.csv'
 
 # MLflow model registry and monitoring settings
 mlflow_model_name = 'skl_rf_model'
@@ -321,6 +325,19 @@ def start_goalie_feature_list():
 
 
 start_goalie_model_features = start_goalie_feature_list()
+
+# expected goals (xG) XGBoost model: its own MLflow experiment and registered model
+xgoal_experiment_name = 'nhl_metrics_xgoal'
+xgoal_mlflow_model_name = 'xgoal_xgb_model'
+xgoal_label_col = 'outcome' # 1 if the shot was a goal, 0 otherwise
+xgoal_prob_col = 'xg' # model probability the shot is a goal
+xgoal_categorical_features = ['shot_side', 'shotType', 'onice_strength', 'homeOrAway'] # one-hot encoded
+# shot-quality features only: shooter and goalie ids are left out so goals above expected stays a skill measure
+xgoal_model_features = [
+    'distance', 'angle', 'angle_signed', 'shot_side', 'shotType', 'skater_diff', 'onice_strength', 'homeOrAway',
+    'score_diff', 'is_rebound', 'is_rush', 'time_since_prev', 'distance_moved', 'angle_change',
+]
+xgoal_n_calibration_bins = 10 # quantile bins of predicted xG used to measure calibration error
 
 # color tuple format is (B, G, R)
 team_info = {

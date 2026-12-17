@@ -51,6 +51,10 @@ def update_pbp_data():
         pbp_df_indiv = pd.DataFrame(pbp_response['plays'])
         pbp_df_indiv['gameId'] = gameId
         pbp_df_indiv['seasonName'] = sched_df_saved.loc[sched_df_saved['gameId'] == gameId, cons.season_name_col].iloc[0]
+        pbp_df_indiv[cons.home_team_name_col] = sched_df_saved.loc[sched_df_saved[cons.game_id_col] == gameId, cons.home_team_name_col].values[0]
+        pbp_df_indiv[cons.away_team_name_col] = sched_df_saved.loc[sched_df_saved[cons.game_id_col] == gameId, cons.away_team_name_col].values[0]
+        pbp_df_indiv['homeTeamId'] = pbp_response['homeTeam']['id']
+        pbp_df_indiv['awayTeamId'] = pbp_response['awayTeam']['id']
         pbp_df_indiv['timeRemaining'] = pbp_df_indiv['timeRemaining'].str.split(':').apply(lambda x: int(x[0]) * 60 + int(x[1]))
         pbp_df_indiv['details'] = pbp_df_indiv['details'].fillna('{}')
         pbp_df_indiv.drop(columns=['timeInPeriod'], inplace=True)
