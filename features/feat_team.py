@@ -8,6 +8,27 @@ from utils.file_utils import csvSave
 from schedule import load_sched_df_features
 
 
+def _add_game_xgoal_shares(data_df, strength='all'):
+    '''Merge saved game-level xG and return each side's xG share for completed games.'''
+    from xgoals.xgoal import load_xgoal_game_data
+
+    suffix = '_5v5' if strength == '5v5' else ''
+    xgoal_df = load_xgoal_game_data()[[
+        cons.game_id_col,
+        f'home_xg{suffix}',
+        f'away_xg{suffix}',
+    ]]
+    if xgoal_df[cons.game_id_col].duplicated().any():
+        raise ValueError('Saved game-level xG data contains duplicate gameId values.')
+
+    # Playoff simulations can contain repeated or null game IDs; only the xG lookup must be unique.
+    result = data_df.merge(xgoal_df, how='left', on=cons.game_id_col, validate='many_to_one')
+    total_xg = result[f'home_xg{suffix}'] + result[f'away_xg{suffix}']
+    result[f'_home_xg_per{suffix}'] = result[f'home_xg{suffix}'] / total_xg.replace(0, np.nan)
+    result[f'_away_xg_per{suffix}'] = result[f'away_xg{suffix}'] / total_xg.replace(0, np.nan)
+    return result
+
+
 def team_features_update(data_df_in=None, verbose=False):
     '''
     Add all team features to data_df_in (or a freshly loaded feature set if empty).
@@ -29,7 +50,8 @@ def team_features_update(data_df_in=None, verbose=False):
         data_df = data_df_in[cons.team_feature_cols]
 
     # add team-based features
-    team_features = [cons.point_per_n_col, cons.goal_diff_n_col, cons.corsi_per_n_col, cons.elo_rat_col,
+    team_features = [cons.point_per_n_col, cons.goal_diff_n_col, cons.corsi_per_n_col, cons.xgoal_per_n_col,
+                     cons.xgoal_5v5_per_n_col, cons.elo_rat_col,
                      cons.pp_per_n_col, cons.pk_per_n_col, cons.fenwick_per_n_col]
     # skipped_features = []
 
@@ -94,6 +116,34 @@ def team_features_update(data_df_in=None, verbose=False):
                 # only calculate relational feature if both the home and away corsi percentages are not null
                 data_df.loc[~data_df[home_corsi_col].isna() & ~data_df[away_corsi_col].isna(), cons.corsi_per_n_col.format(pre='rel', n=window)] = data_df[home_corsi_col] - data_df[away_corsi_col]
                 data_df.drop(columns=[home_corsi_col, away_corsi_col], inplace=True)
+            continue
+
+        if feature in (cons.xgoal_per_n_col, cons.xgoal_5v5_per_n_col):
+            strength = '5v5' if feature == cons.xgoal_5v5_per_n_col else 'all'
+            data_df = _add_game_xgoal_shares(data_df, strength)
+            for window in cons.team_feat_windows:
+                data_df = prevN_xgoal(
+                    data_df,
+                    target_col=feature.format(pre='home', n=window),
+                    team_col=cons.home_team_name_col,
+                    n=window,
+                    strength=strength,
+                )
+                data_df = prevN_xgoal(
+                    data_df,
+                    target_col=feature.format(pre='away', n=window),
+                    team_col=cons.away_team_name_col,
+                    n=window,
+                    strength=strength,
+                )
+
+                home_col = feature.format(pre='home', n=window)
+                away_col = feature.format(pre='away', n=window)
+                rel_col = feature.format(pre='rel', n=window)
+                data_df[rel_col] = (data_df[home_col] - data_df[away_col]).where(
+                    data_df[[home_col, away_col]].notna().all(axis=1)
+                )
+                data_df.drop(columns=[home_col, away_col], inplace=True)
             continue
 
         # add a feature that calculates the fenwick percentage for the last n games played for each team
@@ -522,6 +572,54 @@ def prevN_corsi(data_df, backfill, target_col, team_col, n):
     else:
         data_df = pd.concat([data_df.loc[data_df[cons.last_period_col].notna()], data_df_target], ignore_index=True)
 
+    return data_df
+
+
+def prevN_xgoal(data_df, target_col, team_col, n, strength='all'):
+    '''Average a team's xG share over its prior N games with xG data in the same season.'''
+    suffix = '_5v5' if strength == '5v5' else ''
+    dates = pd.to_datetime(data_df[cons.starttime_est_col], errors='coerce').dt.date
+    home_games = pd.DataFrame({
+        '_row_id': data_df.index,
+        '_team': data_df[cons.home_team_name_col],
+        '_season': data_df[cons.season_name_col],
+        '_game_date': dates,
+        '_xg_share': data_df[f'_home_xg_per{suffix}'],
+    })
+    away_games = pd.DataFrame({
+        '_row_id': data_df.index,
+        '_team': data_df[cons.away_team_name_col],
+        '_season': data_df[cons.season_name_col],
+        '_game_date': dates,
+        '_xg_share': data_df[f'_away_xg_per{suffix}'],
+    })
+    team_games = pd.concat([home_games, away_games], ignore_index=True).dropna(
+        subset=['_game_date', '_xg_share']
+    )
+    team_games.sort_values(['_team', '_season', '_game_date', '_row_id'], inplace=True)
+
+    history = {}
+    for key, group in team_games.groupby(['_team', '_season'], sort=False):
+        shares = group['_xg_share'].to_numpy(dtype=float)
+        history[key] = (
+            group['_game_date'].tolist(),
+            np.concatenate(([0.0], np.cumsum(shares))),
+        )
+
+    target_dates = dates.to_numpy()
+    target_teams = data_df[team_col].to_numpy()
+    target_seasons = data_df[cons.season_name_col].to_numpy()
+    target_vals = np.full(len(data_df), np.nan, dtype=float)
+    for i, (game_date, team, season) in enumerate(zip(target_dates, target_teams, target_seasons)):
+        if pd.isna(game_date) or (team, season) not in history:
+            continue
+        hist_dates, prefix = history[(team, season)]
+        end = bisect.bisect_left(hist_dates, game_date)
+        start = max(0, end - n)
+        if end > 0:
+            target_vals[i] = (prefix[end] - prefix[start]) / (end - start)
+
+    data_df[target_col] = target_vals
     return data_df
 
 

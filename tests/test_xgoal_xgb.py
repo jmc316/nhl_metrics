@@ -58,3 +58,40 @@ def test_unseen_category_is_scored_without_error_and_xg_falls_with_distance():
 def test_walk_forward_needs_two_seasons():
     with pytest.raises(ValueError):
         xgx.walk_forward_validate(_shot_df(n_seasons=1), FEATURES)
+
+
+def test_game_level_xg_splits_home_away_and_ignores_shots_without_xg():
+    import xgoals.xgoal as xg
+    scored = pd.DataFrame({
+        cons.season_name_col: '20242025', cons.game_id_col: [1, 1, 1, 1, 2],
+        'homeTeamId': [10, 10, 10, 10, 10], 'awayTeamId': [20, 20, 20, 20, 20],
+        'shotTeamId': [10, 10, 20, 20, 10], cons.xgoal_label_col: [1, 0, 0, 0, 0],
+        'onice_strength': ['5v5', 'pp', '5v5', '5v5', '5v5'],
+        cons.xgoal_prob_col: [0.2, 0.3, 0.1, np.nan, 0.4],
+    })
+    game_df = xg.aggregate_game_xgoals(scored).set_index(cons.game_id_col)
+    assert game_df.loc[1, 'home_xg'] == pytest.approx(0.5)
+    assert game_df.loc[1, 'home_xg_5v5'] == pytest.approx(0.2)
+    assert game_df.loc[1, 'away_xg'] == pytest.approx(0.1)
+    assert game_df.loc[1, 'away_xg_shots'] == 1
+    assert game_df.loc[1, 'home_xg_goals'] == 1
+    assert game_df.loc[2, 'away_xg'] == 0
+
+
+def test_team_xg_merge_allows_simulated_rows_without_game_ids(monkeypatch):
+    import xgoals.xgoal as xg
+    from features.feat_team import _add_game_xgoal_shares
+
+    games = pd.DataFrame({cons.game_id_col: [1, np.nan, np.nan], 'row': [1, 2, 3]})
+    saved = pd.DataFrame({
+        cons.game_id_col: [1],
+        'home_xg': [2.0],
+        'away_xg': [1.0],
+    })
+    monkeypatch.setattr(xg, 'load_xgoal_game_data', lambda: saved)
+
+    result = _add_game_xgoal_shares(games)
+
+    assert result['_home_xg_per'].iloc[0] == pytest.approx(2 / 3)
+    assert result['_home_xg_per'].iloc[1:].isna().all()
+    assert len(result) == len(games)

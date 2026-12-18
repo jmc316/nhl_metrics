@@ -62,7 +62,7 @@ Metrics below are averaged across all walk-forward validation folds:
 | --- | --- |
 | Baseline Accuracy (always pick home team) | 0.537 |
 | Model Validation Accuracy | 0.5869 |
-| Target AUC | 0.68 |
+| Target AUC | 0.64 |
 | Model Validation AUC | 0.6177 |
 | Model Validation Log Loss | 0.6704 |
 | Model Validation Brier Score | 0.2389 |

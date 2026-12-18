@@ -108,6 +108,8 @@ point_per_n_col = '{pre}PointsPer{n}Games'
 goal_diff_n_col = '{pre}GoalDiff{n}Games'
 corsi_per_n_col = '{pre}CorsiPer{n}Games'
 fenwick_per_n_col = '{pre}FenwickPer{n}Games'
+xgoal_per_n_col = '{pre}XGPer{n}Games'
+xgoal_5v5_per_n_col = '{pre}XG5v5Per{n}Games'
 home_shot_og_col = 'home_shot-on-goal'
 away_shot_og_col = 'away_shot-on-goal'
 home_shot_miss_col = 'home_missed-shot'
@@ -230,11 +232,12 @@ player_feature_cols = sched_feature_cols + [home_lineup_col, away_lineup_col]
 
 # the current list of features used in the feature and model creation
 model_features = [elo_rat_col.format(pre='rel'), reg_game_num_perc_col.format(team='home'), lineup_strength_col.format(pre='rel'),
-                  crossed_tz_n_days_col.format(pre='rel', n=7), crossed_tz_n_days_col.format(pre='rel', n=4),
+                  days_rest_col.format(pre='rel'),
                   games_played_n_days_col.format(pre='rel', n=7), pk_per_n_col.format(pre='rel', n=5), pk_per_n_col.format(pre='rel', n=20),
-                  corsi_per_n_col.format(pre='rel', n=5), corsi_per_n_col.format(pre='rel', n=20), 
+                  corsi_per_n_col.format(pre='rel', n=5),
+                  xgoal_per_n_col.format(pre='rel', n=5), xgoal_per_n_col.format(pre='rel', n=20),
                   'ev_' + save_per_n_col.format(pre='rel', n=3), 'pp_' + save_per_n_col.format(pre='rel', n=3),
-                  is_ret_home_trap_col.format(pre='rel'), rival_match_col.format(pre='rel'), venue_col.format(pre='rel')
+                  venue_col.format(pre='rel')
                   ]
 
 output_folder = 'output/'
@@ -247,6 +250,7 @@ start_goalie_feature_sets_folder = output_folder + 'start_goalie_feature_sets/'
 start_goalie_predictions_folder = output_folder + 'start_goalie_predictions/'
 xgoal_feature_sets_folder = output_folder + 'xgoal_feature_sets/'
 xgoal_predictions_folder = output_folder + 'xgoal_predictions/'
+xgoal_game_folder = output_folder + 'xgoal_game_level/'
 season_feature_sets_folder = output_folder + 'season_feature_sets/'
 sched_features_folder = season_feature_sets_folder + 'sched_features/'
 sched_features_filename = '{season}_sched_features.csv'
@@ -281,6 +285,7 @@ goalie_start_filename = '{season}_start_goalie_predictions.csv'
 goalie_start_features_filename = '{season}_start_goalie_feature_data.csv'
 xgoal_features_filename = '{season}_xgoal_features.csv'
 xgoal_predictions_filename = '{season}_xgoal_predictions.csv'
+xgoal_game_filename = '{season}_xgoal_game.csv'
 
 # MLflow model registry and monitoring settings
 mlflow_model_name = 'skl_rf_model'

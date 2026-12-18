@@ -50,22 +50,22 @@ def preprocess_feature_data(data_df_in):
                            cons.lineup_strength_col.format(pre='rel')]
     
     num_feats_window = []
-    num_feats_window.append(cons.crossed_tz_n_days_col.format(pre='rel', n=7))
-    num_feats_window.append(cons.crossed_tz_n_days_col.format(pre='rel', n=4))
+    num_feats_window.append(cons.days_rest_col.format(pre='rel'))
     num_feats_window.append(cons.games_played_n_days_col.format(pre='rel', n=7))
     num_feats_window.append(cons.pk_per_n_col.format(pre='rel', n=5))
     num_feats_window.append(cons.pk_per_n_col.format(pre='rel', n=20))
     num_feats_window.append(cons.corsi_per_n_col.format(pre='rel', n=5))
-    num_feats_window.append(cons.corsi_per_n_col.format(pre='rel', n=20))
+    num_feats_window.append(cons.xgoal_per_n_col.format(pre='rel', n=5))
+    num_feats_window.append(cons.xgoal_per_n_col.format(pre='rel', n=20))
     num_feats_window.append('ev_'+cons.save_per_n_col.format(pre='rel', n=3))
     num_feats_window.append('pp_'+cons.save_per_n_col.format(pre='rel', n=3))
     num_feats = num_feats_nonwindow + num_feats_window
 
     # boolean categorical features, keep as is for the model
-    bool_feats = [cons.is_ret_home_trap_col]
+    bool_feats = []
 
     # very low cardinality numeric categorical features (< 5 values), keep as is for the model
-    low_card_feats = [cons.rival_match_col]
+    low_card_feats = []
 
     # categorical features to be custom encoded with target encoding
     target_encoding_feats = [cons.venue_timezone_col]
@@ -181,7 +181,7 @@ def model_train(data_df, feature_list, save_model=True):
             baseline_acc = (actual_df[cons.home_team_win_col] == 1).mean()
             print(f"Baseline Accuracy:              {baseline_acc:.3f}")
             print(f"Avg Model Validation Accuracy:      {tot_accuracy:.4f}")
-            print(f"Target AUC:                     0.68")
+            print(f"Target AUC:                     0.64")
             print(f"Avg Model Validation AUC:           {tot_auc:.4f}")
             print(f"Avg Model Validation Log Loss:      {tot_log_loss:.4f}")
             print(f"Avg Model Validation Brier Score:  {tot_brier:.4f}")

@@ -2,12 +2,14 @@ import pandas as pd
 import constants as cons
 from nhlpy import NHLClient
 from utils.file_utils import csvLoad, csvSave
-from xgoals.xgoal import load_xgoal_features
 
 nhl_client = NHLClient()
 
 
 def update_player_cache(xgoal_feats_df=pd.DataFrame()):
+
+    # imported here because xgoal imports xgoal_feats, which imports this module
+    from xgoals.xgoal import load_xgoal_features
 
     if xgoal_feats_df.empty:
         xgoal_feats_df = load_xgoal_features()
