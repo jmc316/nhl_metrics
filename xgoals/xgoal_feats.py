@@ -5,6 +5,7 @@ from xgoals.play_by_play import load_pbp_data
 SHOT_PLAY_TYPES = ['shot-on-goal', 'blocked-shot', 'missed-shot', 'goal']
 NONPLAY_EVENTS = ['period-start', 'stoppage', 'game-end', 'delayed-penalty', 'shootout-complete']  # keep period-end
 NET_X = 89
+POSSESSION_GAP_SECS = 10
 
 
 def update_xgoal_features(pbp_data_df=None):
@@ -28,6 +29,7 @@ def update_xgoal_features(pbp_data_df=None):
     ev = build_event_frame(pbp_data_df)
     ev = add_score_state(ev)
     ev = add_prev_event_features(ev)
+    ev = add_possession_features(ev)
 
     # create dataframe for shot events; exclude shootouts and shots without a location
     shot_data_df = ev.loc[ev['typeDescKey'].isin(SHOT_PLAY_TYPES) & (ev['periodType'] != 'SO')].copy()
@@ -62,7 +64,7 @@ def update_xgoal_features(pbp_data_df=None):
     shot_data_df['homeOrAway'] = np.where(shot_data_df['shotTeamId'] == shot_data_df['homeTeamId'], 'home', 'away')
 
     # remove non-feature or helper columns
-    drop_cols = ['attack_dir', 'prev_attack_x', 'prev_attack_y', 'prev_zone_rel', 'prev_owner_team', 'prev_type',
+    drop_cols = ['attack_dir', 'prev_attack_x', 'prev_attack_y', 'prev_zone_rel', 'prev_owner_team',     'prev_type', 'poss_team',
                  'periodDescriptor', 'homeTeamDefendingSide', 'typeCode', 'pptReplayUrl', 'homeTeamName', 'awayTeamName',
                  'eventOwnerTeamId', 'zoneCode', 'periodType', 'xCoord', 'yCoord']
     shot_data_df.drop(columns=drop_cols, inplace=True, errors='ignore')
@@ -248,5 +250,54 @@ def add_prev_event_features(ev):
     prev_angle = np.degrees(np.arctan2(ev['prev_attack_y'], NET_X - ev['prev_attack_x']))
     cur_angle = np.degrees(np.arctan2(cur_y, NET_X - cur_x))
     ev['angle_change'] = (cur_angle - prev_angle).abs()
+
+    return ev
+
+
+def add_possession_features(ev):
+    '''
+    Add faceoff and possession-run features (within each game and period):
+    time_since_faceoff is the seconds since the last faceoff.
+    poss_run_events is the number of earlier events in the current possession run of the shooting team, and
+    poss_run_seconds is how long that run has lasted. A run is a string of consecutive events credited to one team;
+    it restarts at a faceoff, after a gap over POSSESSION_GAP_SECS, or when the other team (or a penalty) has the event.
+
+    Args:
+        ev (DataFrame): Event frame from build_event_frame.
+
+    Returns:
+        DataFrame with the added columns.
+    '''
+
+    grp = ev.groupby(['gameId', 'periodNumber'], sort=False)
+
+    # timeRemaining counts down, so elapsed time since the faceoff is faceoff time - current time
+    faceoff_time = ev['timeRemaining'].where(ev['typeDescKey'] == 'faceoff')
+    ev['time_since_faceoff'] = faceoff_time.groupby([ev['gameId'], ev['periodNumber']]).ffill() - ev['timeRemaining']
+
+    # the team that has the puck at each event; a hit is made on the other team's puck carrier and a giveaway loses the puck
+    owner_has_puck = ev['typeDescKey'].isin(['faceoff', 'takeaway'])
+    shooter_has_puck = ev['typeDescKey'].isin(SHOT_PLAY_TYPES)
+    other_team = ev['homeTeamId'].where(ev['eventOwnerTeamId'] == ev['awayTeamId'], ev['awayTeamId'])
+    ev['poss_team'] = pd.Series(pd.NA, index=ev.index, dtype='Int64')
+    ev.loc[owner_has_puck, 'poss_team'] = ev.loc[owner_has_puck, 'eventOwnerTeamId']
+    ev.loc[shooter_has_puck, 'poss_team'] = ev.loc[shooter_has_puck, 'shotTeamId']
+    gives_puck = ev['typeDescKey'].isin(['giveaway', 'hit'])
+    ev.loc[gives_puck, 'poss_team'] = other_team[gives_puck]
+
+    # a new run starts when the possession team changes, there is no possession team, at a faceoff, or after a long gap
+    gap = grp['timeRemaining'].shift(1) - ev['timeRemaining']
+    same_team = ev['poss_team'] == grp['poss_team'].shift(1)
+    new_run = ~(same_team.fillna(False).astype(bool)) | (ev['typeDescKey'] == 'faceoff') | (gap > POSSESSION_GAP_SECS) | gap.isna()
+    run_id = new_run.groupby([ev['gameId'], ev['periodNumber']]).cumsum()
+    run = ev.groupby([ev['gameId'], ev['periodNumber'], run_id], sort=False)
+
+    # count only the events before the current one so the shot itself is not included
+    ev['poss_run_events'] = run.cumcount()
+    ev['poss_run_seconds'] = run['timeRemaining'].transform('first') - ev['timeRemaining']
+
+    # the run only describes the shooting team when it holds the puck at this event
+    no_run = ev['poss_team'] != ev['shotTeamId']
+    ev.loc[no_run, ['poss_run_events', 'poss_run_seconds']] = 0
 
     return ev

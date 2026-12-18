@@ -336,6 +336,7 @@ xgoal_categorical_features = ['shot_side', 'shotType', 'onice_strength', 'homeOr
 xgoal_model_features = [
     'distance', 'angle', 'angle_signed', 'shot_side', 'shotType', 'skater_diff', 'onice_strength', 'homeOrAway',
     'score_diff', 'is_rebound', 'is_rush', 'time_since_prev', 'distance_moved', 'angle_change',
+    'time_since_faceoff', 'poss_run_events', 'poss_run_seconds',
 ]
 xgoal_n_calibration_bins = 10 # quantile bins of predicted xG used to measure calibration error
 
