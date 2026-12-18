@@ -1,11 +1,17 @@
 import numpy as np
 import pandas as pd
 from xgoals.play_by_play import load_pbp_data
+from xgoals.player_cache import update_player_cache, load_player_cache
 
 SHOT_PLAY_TYPES = ['shot-on-goal', 'blocked-shot', 'missed-shot', 'goal']
 NONPLAY_EVENTS = ['period-start', 'stoppage', 'game-end', 'delayed-penalty', 'shootout-complete']  # keep period-end
 NET_X = 89
+NET_HALF_WIDTH = 3
 POSSESSION_GAP_SECS = 10
+REBOUND_SECS = 3
+RUSH_DZONE_SECS = 5
+RUSH_NZONE_SECS = 3
+CROSS_CENTER_SECS = 3
 
 
 def update_xgoal_features(pbp_data_df=None):
@@ -44,8 +50,9 @@ def update_xgoal_features(pbp_data_df=None):
     # shot type (wrist, slap, backhand, etc.)
     shot_data_df['shotType'] = shot_data_df['details'].str.get('shotType')
 
-    # shooter id
-    shot_data_df['shootingPlayerId'] = shot_data_df['details'].str.get('shootingPlayerId').astype('Int64')
+    # shooter id; goals store the shooter as scoringPlayerId
+    shot_data_df['shootingPlayerId'] = (shot_data_df['details'].str.get('shootingPlayerId')
+                                        .fillna(shot_data_df['details'].str.get('scoringPlayerId'))).astype('Int64')
 
     # goalie id
     shot_data_df['goalieInNetId'] = shot_data_df['details'].str.get('goalieInNetId').astype('Int64')
@@ -62,6 +69,9 @@ def update_xgoal_features(pbp_data_df=None):
 
     # home or away (shooting team)
     shot_data_df['homeOrAway'] = np.where(shot_data_df['shotTeamId'] == shot_data_df['homeTeamId'], 'home', 'away')
+
+    # shooter handedness
+    shot_data_df = add_player_hand(shot_data_df)
 
     # remove non-feature or helper columns
     drop_cols = ['attack_dir', 'prev_attack_x', 'prev_attack_y', 'prev_zone_rel', 'prev_owner_team',     'prev_type', 'poss_team',
@@ -162,6 +172,13 @@ def add_shot_geometry(data_df):
     data_df['angle_signed'] = np.degrees(np.arctan2(dy, dx))
     data_df['shot_side'] = np.select([dy > 0, dy < 0], ['left', 'right'], default='center')
 
+    # angle the net (posts at y=+-NET_HALF_WIDTH) subtends at the shot location
+    to_left_post = np.stack([dx, -NET_HALF_WIDTH - dy])
+    to_right_post = np.stack([dx, NET_HALF_WIDTH - dy])
+    cross = to_left_post[0] * to_right_post[1] - to_left_post[1] * to_right_post[0]
+    dot = (to_left_post * to_right_post).sum(axis=0)
+    data_df['net_view_angle'] = np.degrees(np.arctan2(np.abs(cross), dot))
+
     return data_df
 
 
@@ -232,13 +249,13 @@ def add_prev_event_features(ev):
     within = lambda secs: (ev['time_since_prev'] >= 0) & (ev['time_since_prev'] <= secs)
 
     # a rebound is a shot by the same team within three seconds of its previous shot on goal
-    ev['is_rebound'] = ((ev['prev_type'] == 'shot-on-goal') & (prev_shot_team == ev['shotTeamId']) & within(3)).fillna(False).astype(int)
+    ev['is_rebound'] = ((ev['prev_type'] == 'shot-on-goal') & (prev_shot_team == ev['shotTeamId']) & within(REBOUND_SECS)).fillna(False).astype(int)
 
     # a rush is a previous event in the shooter's defensive zone within 5 seconds or neutral zone within 3 seconds
     # zoneCode is relative to the event owner, so flip O/D when the previous event belongs to the other team
     flipped_zone = prev_zone.map({'O': 'D', 'D': 'O', 'N': 'N'})
     ev['prev_zone_rel'] = prev_zone.where(ev['prev_owner_team'] == ev['eventOwnerTeamId'], flipped_zone)
-    ev['is_rush'] = (((ev['prev_zone_rel'] == 'D') & within(5)) | ((ev['prev_zone_rel'] == 'N') &     within(3))).fillna(False).astype(int)
+    ev['is_rush'] = (((ev['prev_zone_rel'] == 'D') & within(RUSH_DZONE_SECS)) | ((ev['prev_zone_rel'] == 'N') & within(RUSH_NZONE_SECS))).fillna(False).astype(int)
 
     # rink coordinates are absolute, so flip the previous event with the current shot's direction
     cur_x = ev['xCoord'] * ev['attack_dir']
@@ -250,6 +267,9 @@ def add_prev_event_features(ev):
     prev_angle = np.degrees(np.arctan2(ev['prev_attack_y'], NET_X - ev['prev_attack_x']))
     cur_angle = np.degrees(np.arctan2(cur_y, NET_X - cur_x))
     ev['angle_change'] = (cur_angle - prev_angle).abs()
+
+    # the previous event was on the other side of the y=0 centerline within CROSS_CENTER_SECS
+    ev['crossed_center'] = ((ev['prev_attack_y'] * cur_y < 0) & within(CROSS_CENTER_SECS)).astype(int)
 
     return ev
 
@@ -296,8 +316,38 @@ def add_possession_features(ev):
     ev['poss_run_events'] = run.cumcount()
     ev['poss_run_seconds'] = run['timeRemaining'].transform('first') - ev['timeRemaining']
 
+    # earlier shot attempts (shot on goal, miss, block, goal) in the same run
+    is_attempt = shooter_has_puck.astype(int)
+    ev['prior_shots_in_chain'] = is_attempt.groupby([ev['gameId'], ev['periodNumber'], run_id]).cumsum() - is_attempt
+
     # the run only describes the shooting team when it holds the puck at this event
     no_run = ev['poss_team'] != ev['shotTeamId']
-    ev.loc[no_run, ['poss_run_events', 'poss_run_seconds']] = 0
+    ev.loc[no_run, ['poss_run_events', 'poss_run_seconds', 'prior_shots_in_chain']] = 0
 
     return ev
+
+
+def add_player_hand(shot_data_df):
+    '''
+    Adds the shooting player's handedness to the shot data DataFrame.
+
+    Args:
+        shot_data_df (DataFrame): The shot data.
+
+    Returns:
+        DataFrame with the added 'shootsCatches' column.
+    '''
+
+    # load the player handedness cache file and update it with any new players from the shot data
+    update_player_cache(shot_data_df)
+    player_hand_df = load_player_cache()
+
+    # merge the handedness information into the shot data
+    shot_data_df = shot_data_df.merge(player_hand_df[['playerId', 'shootsCatches']], how='left', left_on='shootingPlayerId', right_on='playerId')
+    shot_data_df.drop(columns=['playerId'], inplace=True)
+
+    # 1 when the shot comes from the same side of the ice as the shooter's stick hand (left shooter from the left side)
+    hand_side = shot_data_df['shootsCatches'].map({'L': 'left', 'R': 'right'})
+    shot_data_df['is_strong_side'] = (shot_data_df['shot_side'] == hand_side).astype(int)
+    
+    return shot_data_df
