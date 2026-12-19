@@ -64,16 +64,15 @@ def sched_features_update(data_df_in=None, verbose=False):
         #     continue
 
         # add the number of rest days for each team prior to each game in each season
-        # if feature == cons.days_rest_col:
-        #     data_df = days_rest(data_df, team_col=cons.home_team_name_col)
-        #     data_df = days_rest(data_df, team_col=cons.away_team_name_col)
+        if feature == cons.days_rest_col:
+            data_df = days_rest(data_df, team_col=cons.home_team_name_col)
+            data_df = days_rest(data_df, team_col=cons.away_team_name_col)
 
-        #     # create relational feature, drop individual features
-        #     home_days_rest = cons.days_rest_col.format(pre='home')
-        #     away_days_rest = cons.days_rest_col.format(pre='away')
-        #     data_df[cons.days_rest_col.format(pre='rel')] = data_df[home_days_rest] - data_df[away_days_rest]
-        #     data_df.drop(columns=[home_days_rest, away_days_rest], inplace=True)
-        #     continue
+            home_days_rest = cons.days_rest_col.format(pre='home')
+            away_days_rest = cons.days_rest_col.format(pre='away')
+            data_df[cons.days_rest_col.format(pre='rel')] = data_df[home_days_rest] - data_df[away_days_rest]
+            data_df.drop(columns=[home_days_rest, away_days_rest], inplace=True)
+            continue
 
         # add a binary feature indicating whether the game is played in an outdoor venue
         # if feature == cons.is_outdoor_venue_col:
@@ -81,9 +80,9 @@ def sched_features_update(data_df_in=None, verbose=False):
         #     continue
 
         # add a feature indicating the sequence of games played on the road for the away team
-        # if feature == cons.road_trip_seq_col:
-        #     data_df = road_trip_sequence(data_df)
-        #     continue
+        if feature == cons.road_trip_seq_col:
+            data_df = road_trip_sequence(data_df)
+            continue
 
         # add a feature that counts the number of games played in the last N days for each team in each season
         if feature == cons.games_played_n_days_col:

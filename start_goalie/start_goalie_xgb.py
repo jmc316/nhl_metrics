@@ -12,6 +12,7 @@ import constants as cons
 from mlflow import MlflowClient
 from datetime import datetime as dt
 from mlflow.models import infer_signature
+from utils.mlflow_utils import suppress_dependency_mismatch_warning
 
 # the same local DB the sklearn model uses; set here so this module also works without importing skl_utils
 mlflow.set_tracking_uri("sqlite:///mlflow.db")
@@ -20,6 +21,7 @@ mlflow.set_tracking_uri("sqlite:///mlflow.db")
 _GROUP_KEYS = [cons.game_id_col, cons.team_name_col]
 # the CloudPickle/signature-validation messages are expected for a custom python_model object
 logging.getLogger('mlflow.pyfunc').setLevel(logging.ERROR)
+suppress_dependency_mismatch_warning()
 
 
 _BOOSTER_PARAMS = {

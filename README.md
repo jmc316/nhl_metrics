@@ -2,14 +2,20 @@
 
 nhl_metrics is a Python project that forecasts NHL regular-season game results, projects final standings, and simulates playoff outcomes.
 
-The project pulls schedule and standings data from the NHL API, engineers team performance and travel features, trains and applies a scikit-learn random forest model, writes daily prediction artifacts to CSV, and generates visual outputs (including per-game SHAP explanations) to summarize predictions.
+The project pulls schedule, standings, and play-by-play data from the NHL API;
+builds expected-goals and starting-goalie models; engineers team performance and
+travel features; trains and applies a scikit-learn random forest game model;
+writes daily prediction artifacts to CSV; and generates visual outputs,
+including per-game SHAP explanations.
 
 ## Overview
 
 - Builds and updates a multi-season NHL game dataset in output/season_schedules/ from live API data.
+- Pulls completed-game play-by-play data and builds an XGBoost expected-goals
+  (xG) model; game-level xG is then fed into the game-outcome feature set.
 - Engineers a broad set of schedule, team, player, and goalie features from historical results (see [Model](#model) below for the subset actually used to train the model), including:
   - team Elo ratings
-  - points percentage, goal differential, corsi/fenwick, power play/penalty kill percentage (season-to-date and rolling windows)
+  - points percentage, goal differential, corsi/fenwick, xG share, and power play/penalty kill percentage (season-to-date and rolling windows)
   - starting goalie save percentage and goals-against average (overall and by strength state)
   - lineup strength, based on a weighted value of each roster player's recent production
   - rest days, games played, travel distance, and time zones crossed over recent windows
@@ -30,7 +36,8 @@ The project pulls schedule and standings data from the NHL API, engineers team p
   - training the model
   - running current, historical, or date-range predictions
   - running playoff probability simulations
-- Provides `daily_update.py` to run the full pipeline (schedule, features, training, predictions) without prompts.
+- Provides `daily_update.py` to run the full pipeline (schedule, odds, play-by-play,
+  xG, starting goalies, game features, training, and predictions) without prompts.
 
 ![Playoff Probabilities](images/sample_playoff_tree.png)
 
@@ -45,14 +52,12 @@ The model is trained on the following relative (home-minus-away, unless noted) a
 - Relative team Elo rating
 - Home team's regular season game-number percentage (a proxy for how far into the season the game falls)
 - Relative lineup strength (weighted value of each team's active roster)
-- Relative time zones crossed over the last 7 and 4 days
-- Relative games played over the last 7 days
+- Relative days of rest and games played over the last 7 days
 - Relative penalty kill percentage over the last 5 and 20 games
-- Relative corsi percentage over the last 5 and 20 games
+- Relative corsi percentage over the last 5 games
+- Relative all-strength xG share over the last 5 and 20 games
 - Relative even-strength and power-play starting goalie save percentage over the last 3 games
-- Whether the home team is returning home after a 3+ game road trip (boolean)
-- Rivalry level of the matchup (division/conference/neither)
-- Venue (label encoded) and venue timezone (target encoded)
+- Venue (label encoded)
 
 ### Validation Metrics
 
@@ -60,12 +65,12 @@ Metrics below are averaged across all walk-forward validation folds:
 
 | Metric | Value |
 | --- | --- |
-| Baseline Accuracy (always pick home team) | 0.537 |
-| Model Validation Accuracy | 0.5869 |
-| Target AUC | 0.68 |
-| Model Validation AUC | 0.6177 |
-| Model Validation Log Loss | 0.6704 |
-| Model Validation Brier Score | 0.2389 |
+| Baseline Accuracy (always pick home team) | 0.5353 |
+| Model Validation Accuracy | 0.5890 |
+| Target AUC | 0.64 |
+| Model Validation AUC | 0.6239 |
+| Model Validation Log Loss | 0.6681 |
+| Model Validation Brier Score | 0.2377 |
 
 Permutation importance and pairwise feature correlations (>|0.7|) are also printed to the terminal at the end of each training run for further feature diagnostics.
 
@@ -120,13 +125,18 @@ python main.py
 The menu offers:
   1. Update Schedule Data (pulls results and future games from the NHL API; does not refresh odds)
   2. Update Feature Data (predicts starters with the registered goalie champion first)
-  3. Train Model (trains and registers both models in MLflow; requires saved game-outcome features)
+  3. Train Model (trains and registers the starting-goalie and game-outcome models in MLflow; requires saved features)
   4. Run Inference:
      - Update to-date predictions
      - Update historic predictions (as-of date)
      - Update a range of historic predictions (start and end dates)
   5. Playoff Spot Probability (to-date or as-of date; prompts for simulation count n)
   6. Exit
+
+The terminal menu does not refresh play-by-play data or run the xG pipeline.
+Use `daily_update.py` for that complete flow, or call
+`python -c "from xgoals.xgoal import run_xgoal_pipeline; run_xgoal_pipeline()"`
+after saved play-by-play data is available.
 
 To run the whole pipeline without the menu:
 
@@ -141,6 +151,8 @@ registered models rather than passing data in memory:
 | --- | --- |
 | `sched_update` | `output/season_schedules` |
 | `update_odds_file` | `util_data/all_time_schedule_odds.csv` |
+| `update_pbp_data` | `output/pbp_data` |
+| `run_xgoal_pipeline` | `output/xgoal_feature_sets`, `output/xgoal_predictions`, `output/xgoal_game_level`; MLflow: `xgoal_xgb_model` |
 | `update_start_goalie_features` | `output/start_goalie_feature_sets` |
 | `train_daily_start_goalie_model` | MLflow: `start_goalie_xgb_model` |
 | `run_start_goalie_inference` | `output/start_goalie_predictions` |
@@ -157,6 +169,29 @@ Playoff rounds score starters directly in memory without writing goalie
 prediction or feature CSVs. The sklearn feature step reads the saved seasonal
 predictions alongside the schedule without modifying the schedule CSVs.
 
+### Expected-Goals Model
+
+[The xG pipeline](xgoals/) adds an XGBoost model between play-by-play collection
+and the game-outcome feature step. For each completed NHL game, it:
+
+1. Adds shot location and angle, game state, shot type, strength state, rebound,
+   rush, possession, ice-side, and shooter handedness features.
+2. Trains an XGBoost shot-goal classifier with walk-forward season validation.
+   Empty-net and blocked shots are retained in the data but excluded from training
+   and scoring.
+3. Generates out-of-fold shot-level xG using a model trained on every other
+   season, then aggregates each team's xG, goals, and eligible shot count at the
+   game level for all strengths and 5-on-5.
+4. Saves the game-level values as rolling all-strength and 5-on-5 xG-share
+   candidates for the game-outcome feature set. The current model selects the
+   all-strength xG-share windows.
+
+Shooter and goalie identities are deliberately omitted from the shot model so
+goals above expected remains a separate measure of player skill. The model uses
+400 boosting rounds with a monotone constraint that prevents xG from increasing
+as distance from the net increases. Its registered MLflow model is
+`xgoal_xgb_model`.
+
 ### MLflow Dashboard
 
 From the project root, start the dashboard in a separate terminal:
@@ -170,9 +205,9 @@ to the SQLite database even when the dashboard is off.
 
 ### Model Versioning And Monitoring
 
-Both models use the local `mlflow.db` tracking store. The game-outcome model
-uses the `nhl_metrics` experiment; the starting-goalie model uses
-`nhl_metrics_start_goalie`.
+All three models use the local `mlflow.db` tracking store. The game-outcome
+model uses the `nhl_metrics` experiment, the starting-goalie model uses
+`nhl_metrics_start_goalie`, and the xG model uses `nhl_metrics_xgoal`.
 
 **Game-outcome versioning**
   - Each training run logs validation metrics (Brier, log loss, constant-rate
@@ -201,6 +236,14 @@ MlflowClient().set_registered_model_alias("skl_rf_model", "champion", <version>)
     still points to the old single XGBoost classifier, train and promote a
     compatible version before running inference. Only load model artifacts
     from a trusted registry and artifact store.
+
+**Expected-goals versioning**
+  - Training registers `xgoal_xgb_model` and logs walk-forward log loss, AUC,
+    Brier score, calibration error, xG-to-goals ratio, and feature importance.
+  - The xG champion must beat the league-goal-rate log-loss baseline and remain
+    within 2% of the current champion's validation log loss.
+  - Saved event- and game-level xG values are out-of-fold predictions, so a
+    shot's assigned xG was not generated by a model trained on that shot's season.
 
 **Monitoring**
   - Each prediction pass (`todate_predict`, `historic_predict`) opens an `inf_` run
@@ -304,6 +347,14 @@ Generated files are saved under dated folders in output/season_predictions/{date
 
 Trained models are stored in the MLflow registry (`mlflow.db`, `mlruns/`), not as standalone files.
 
+Supporting model outputs are saved by season:
+
+- `output/pbp_data/{season}_pbp_data.csv`: raw completed-game play-by-play events.
+- `output/xgoal_feature_sets/{season}_xgoal_features.csv`: engineered shot rows.
+- `output/xgoal_predictions/{season}_xgoal_predictions.csv`: shot-level xG and identifiers.
+- `output/xgoal_game_level/{season}_xgoal_game.csv`: aggregated home/away xG, goals, and eligible shots.
+- `output/start_goalie_predictions/{season}_start_goalie_predictions.csv`: starting-goalie probabilities.
+
 ## Data And API
 
 - NHL API client: nhl-api-py
@@ -312,7 +363,7 @@ Trained models are stored in the MLflow registry (`mlflow.db`, `mlruns/`), not a
 ## Project Structure (Key Files)
 
 - main.py: terminal entry point
-- daily_update.py: non-interactive orchestration for schedule, odds, and both models
+- daily_update.py: non-interactive orchestration for schedule, odds, xG, starting-goalie, and game-outcome workflows
 - trn_inf.py: training and inference workflows behind the menu, including MLflow logging
 - predict.py: season prediction and playoff spot simulation functions
 - schedule.py: schedule/results updates
@@ -320,6 +371,7 @@ Trained models are stored in the MLflow registry (`mlflow.db`, `mlruns/`), not a
 - pred_returns.py: Kelly-criterion returns tracking and bet sizing
 - analyze.py: prediction accuracy, live performance metrics, and alerts
 - start_goalie/: starting-goalie candidates and features, XGBoost training and inference, and schedule simulation
+- xgoals/: completed-game play-by-play updates, shot feature engineering, XGBoost xG training, and event/game-level predictions
 - constants.py: shared column names, paths, thresholds, and odds settings
 - postseason/: playoff series and bracket simulation logic (playoffs.py, playoff_matchup.py)
 - comp_vision/: OpenCV image rendering (final standings, playoff tree, playoff probability)

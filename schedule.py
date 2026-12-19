@@ -136,8 +136,8 @@ def sched_update():
     # front fill missing schedule data for future games
     sched_df = fill_fut_sched_data(sched_df, season_type=2)
 
-    sched_df.sort_values(by=cons.starttime_utc_col, inplace=True)
-    sched_df.reset_index(drop=True, inplace=True)
+    sched_df = sched_df.sort_values(by=cons.starttime_utc_col)
+    sched_df = sched_df.reset_index(drop=True)
 
     print('\nFinished updating future schedule data')
 
@@ -153,8 +153,8 @@ def sched_update():
         seasons_to_update.extend(list(sched_df_future[cons.season_name_col].unique()))
     seasons_to_update = list(set(seasons_to_update))  # remove duplicates
 
-    sched_df.sort_values(by=[cons.game_id_col, cons.starttime_utc_col, cons.home_team_name_col], inplace=True)
-    sched_df.reset_index(drop=True, inplace=True)
+    sched_df = sched_df.sort_values(by=[cons.game_id_col, cons.starttime_utc_col, cons.home_team_name_col])
+    sched_df = sched_df.reset_index(drop=True)
     for seasonname in seasons_to_update:
         print(f'\nSaving updated schedule data for {seasonname[:4]}-{seasonname[4:]} season to CSV file...')
         csvSave(sched_df.loc[sched_df[cons.season_name_col] == seasonname], cons.season_sched_folder, cons.season_sched_filename.format(season=seasonname))
@@ -177,7 +177,7 @@ def fill_fut_sched_data(sched_df, season_type, term_out=True):
 
     player_df = pl_ut.load_player_df()
     player_df = pl_ut.compute_player_value(player_df)
-    player_df.sort_values(by=['playerId', cons.season_name_col], ascending=[False, False], inplace=True)
+    player_df = player_df.sort_values(by=['playerId', cons.season_name_col], ascending=[False, False])
 
     # front fill lineup data based on current lineup availability
     return nhlc.fill_future_lineup(sched_df, player_df=player_df, season_type=season_type, term_out=term_out)
@@ -300,8 +300,8 @@ def clean_schedule_df(data_df):
     data_df[cons.starttime_utc_col] = pd.to_datetime(data_df[cons.starttime_utc_col], format='ISO8601')
     data_df[cons.season_name_col] = data_df[cons.season_name_col].astype(str)
 
-    data_df.sort_values(by=[cons.game_id_col, cons.starttime_utc_col, cons.home_team_name_col], inplace=True)
-    data_df.reset_index(drop=True, inplace=True)
+    data_df = data_df.sort_values(by=[cons.game_id_col, cons.starttime_utc_col, cons.home_team_name_col])
+    data_df = data_df.reset_index(drop=True)
 
     for col in data_df.columns:
         if pd.api.types.is_integer_dtype(data_df[col]):

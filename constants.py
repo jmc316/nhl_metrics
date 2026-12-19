@@ -108,6 +108,8 @@ point_per_n_col = '{pre}PointsPer{n}Games'
 goal_diff_n_col = '{pre}GoalDiff{n}Games'
 corsi_per_n_col = '{pre}CorsiPer{n}Games'
 fenwick_per_n_col = '{pre}FenwickPer{n}Games'
+xgoal_per_n_col = '{pre}XGPer{n}Games'
+xgoal_5v5_per_n_col = '{pre}XG5v5Per{n}Games'
 home_shot_og_col = 'home_shot-on-goal'
 away_shot_og_col = 'away_shot-on-goal'
 home_shot_miss_col = 'home_missed-shot'
@@ -230,11 +232,12 @@ player_feature_cols = sched_feature_cols + [home_lineup_col, away_lineup_col]
 
 # the current list of features used in the feature and model creation
 model_features = [elo_rat_col.format(pre='rel'), reg_game_num_perc_col.format(team='home'), lineup_strength_col.format(pre='rel'),
-                  crossed_tz_n_days_col.format(pre='rel', n=7), crossed_tz_n_days_col.format(pre='rel', n=4),
+                  days_rest_col.format(pre='rel'),
                   games_played_n_days_col.format(pre='rel', n=7), pk_per_n_col.format(pre='rel', n=5), pk_per_n_col.format(pre='rel', n=20),
-                  corsi_per_n_col.format(pre='rel', n=5), corsi_per_n_col.format(pre='rel', n=20), 
+                  corsi_per_n_col.format(pre='rel', n=5),
+                  xgoal_per_n_col.format(pre='rel', n=5), xgoal_per_n_col.format(pre='rel', n=20),
                   'ev_' + save_per_n_col.format(pre='rel', n=3), 'pp_' + save_per_n_col.format(pre='rel', n=3),
-                  is_ret_home_trap_col.format(pre='rel'), rival_match_col.format(pre='rel'), venue_col.format(pre='rel')
+                  venue_col.format(pre='rel')
                   ]
 
 output_folder = 'output/'
@@ -242,8 +245,12 @@ util_data_folder = 'util_data/'
 model_files_folder = 'model_files/'
 images_folder = 'images/'
 season_sched_folder = output_folder + 'season_schedules/'
+pbp_data_folder = output_folder + 'pbp_data/'
 start_goalie_feature_sets_folder = output_folder + 'start_goalie_feature_sets/'
 start_goalie_predictions_folder = output_folder + 'start_goalie_predictions/'
+xgoal_feature_sets_folder = output_folder + 'xgoal_feature_sets/'
+xgoal_predictions_folder = output_folder + 'xgoal_predictions/'
+xgoal_game_folder = output_folder + 'xgoal_game_level/'
 season_feature_sets_folder = output_folder + 'season_feature_sets/'
 sched_features_folder = season_feature_sets_folder + 'sched_features/'
 sched_features_filename = '{season}_sched_features.csv'
@@ -259,6 +266,7 @@ feat_data_filename = '{season}_feature_data.csv'
 season_pred_base_folder = output_folder + 'season_predictions/'
 season_pred_folder = season_pred_base_folder + '{date}/'
 season_sched_filename = '{season}_season_sched.csv'
+pbp_data_filename = '{season}_pbp_data.csv'
 season_pred_filename = 'regularseason_predictions_{date}.csv'
 final_standings_filename = 'regularseason_standings_{date}.csv'
 playoff_pred_filename = 'playoff_tree_predictions_{date}.csv'
@@ -275,6 +283,9 @@ pred_ret_filename = 'prediction_returns_{date_since}_to_{today_dt}.csv'
 shap_filename = 'shap_{home}_{away}_{date}.png'
 goalie_start_filename = '{season}_start_goalie_predictions.csv'
 goalie_start_features_filename = '{season}_start_goalie_feature_data.csv'
+xgoal_features_filename = '{season}_xgoal_features.csv'
+xgoal_predictions_filename = '{season}_xgoal_predictions.csv'
+xgoal_game_filename = '{season}_xgoal_game.csv'
 
 # MLflow model registry and monitoring settings
 mlflow_model_name = 'skl_rf_model'
@@ -319,6 +330,20 @@ def start_goalie_feature_list():
 
 
 start_goalie_model_features = start_goalie_feature_list()
+
+# expected goals (xG) XGBoost model: its own MLflow experiment and registered model
+xgoal_experiment_name = 'nhl_metrics_xgoal'
+xgoal_mlflow_model_name = 'xgoal_xgb_model'
+xgoal_label_col = 'outcome' # 1 if the shot was a goal, 0 otherwise
+xgoal_prob_col = 'xg' # model probability the shot is a goal
+xgoal_categorical_features = ['shot_side', 'shotType', 'onice_strength', 'homeOrAway'] # one-hot encoded
+# shot-quality features only: shooter and goalie ids are left out so goals above expected stays a skill measure
+xgoal_model_features = [
+    'distance', 'angle', 'angle_signed', 'shot_side', 'shotType', 'skater_diff', 'onice_strength', 'homeOrAway',
+    'score_diff', 'is_rebound', 'is_rush', 'time_since_prev', 'distance_moved', 'angle_change',
+    'time_since_faceoff', 'poss_run_events', 'poss_run_seconds', 'is_strong_side', 'crossed_center', 'net_view_angle',
+]
+xgoal_n_calibration_bins = 10 # quantile bins of predicted xG used to measure calibration error
 
 # color tuple format is (B, G, R)
 team_info = {
