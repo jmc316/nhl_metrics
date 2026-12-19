@@ -12,12 +12,14 @@ from mlflow import MlflowClient
 from datetime import datetime as dt
 from mlflow.models import infer_signature
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
+from utils.mlflow_utils import suppress_dependency_mismatch_warning
 
 # the same local DB the other models use
 mlflow.set_tracking_uri("sqlite:///mlflow.db")
 
 # the CloudPickle/signature-validation messages are expected for a custom python_model object
 logging.getLogger('mlflow.pyfunc').setLevel(logging.ERROR)
+suppress_dependency_mismatch_warning()
 
 _BOOSTER_PARAMS = {
     'objective': 'binary:logistic',

@@ -17,6 +17,7 @@ from sklearn.preprocessing import LabelEncoder
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.inspection import permutation_importance
 from sklearn.metrics import accuracy_score, roc_auc_score, log_loss, brier_score_loss
+from utils.mlflow_utils import suppress_dependency_mismatch_warning
 
 # avoid garbage collection
 matplotlib.use('Agg')
@@ -30,6 +31,7 @@ warnings.filterwarnings('ignore', message='.*sklearn.utils.parallel.delayed.*')
 # local DB; the MLFlow Model Registry needs a DB backend
 mlflow.set_tracking_uri("sqlite:///mlflow.db")   
 mlflow.set_experiment("nhl_metrics")
+suppress_dependency_mismatch_warning()
 
 
 def preprocess_feature_data(data_df_in):
