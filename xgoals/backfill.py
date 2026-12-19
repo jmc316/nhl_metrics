@@ -12,7 +12,7 @@ def main():
     sched_df = load_sched_df()
 
     for season in sched_df[cons.season_name_col].unique():
-        pbp_df = pd.DataFrame()
+        season_pbp_frames = []
         tot_len = sched_df.loc[sched_df[cons.season_name_col] == season].shape[0]
         for idx, game_id in enumerate(sched_df.loc[sched_df[cons.season_name_col] == season, cons.game_id_col].unique()):
             print(f'Processing game {idx + 1}/{tot_len}: {game_id}')
@@ -39,13 +39,15 @@ def main():
             pbp_df_indiv[cons.away_team_name_col] = sched_df.loc[sched_df[cons.game_id_col] == game_id, cons.away_team_name_col].values[0]
             pbp_df_indiv['homeTeamId'] = pbp_response['homeTeam']['id']
             pbp_df_indiv['awayTeamId'] = pbp_response['awayTeam']['id']
-            pbp_df_indiv['timeRemaining'] = pbp_df_indiv['timeRemaining'].str.split(':').apply(lambda x: int(x[0]) * 60 + int(x[1]))
+            # Convert MM:SS strings once per game to elapsed seconds for this period.
+            time_parts = pbp_df_indiv['timeRemaining'].str.split(':', expand=True).astype(int)
+            pbp_df_indiv['timeRemaining'] = time_parts[0] * 60 + time_parts[1]
             pbp_df_indiv['details'] = pbp_df_indiv['details'].fillna('{}')
             pbp_df_indiv.drop(columns=['timeInPeriod'], inplace=True)
             pbp_df_indiv.insert(0, 'gameId', pbp_df_indiv.pop('gameId'))
             pbp_df_indiv.insert(0, 'seasonName', pbp_df_indiv.pop('seasonName'))
-            pbp_df = pd.concat([pbp_df, pbp_df_indiv], ignore_index=True)
+            # Collect game frames and concatenate once per season rather than growing one large frame per game.
+            season_pbp_frames.append(pbp_df_indiv)
 
-            pass
-
+        pbp_df = pd.concat(season_pbp_frames, ignore_index=True) if season_pbp_frames else pd.DataFrame()
         pbp_df.to_csv(f'output/pbp_data/{season}_pbp_data.csv', index=False)

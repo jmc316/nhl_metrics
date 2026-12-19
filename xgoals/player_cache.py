@@ -6,12 +6,22 @@ from utils.file_utils import csvLoad, csvSave
 nhl_client = NHLClient()
 
 
-def update_player_cache(xgoal_feats_df=pd.DataFrame()):
+def update_player_cache(xgoal_feats_df=None):
+    '''
+    Updates the player cache with new players found in the xgoal features dataframe.
+    If no dataframe is provided, it will load the xgoal features itself.
+
+    Args:
+        xgoal_feats_df (pd.DataFrame): DataFrame containing xgoal features. If empty, it will be loaded internally.
+    Returns:
+        None
+    '''
 
     # imported here because xgoal imports xgoal_feats, which imports this module
     from xgoals.xgoal import load_xgoal_features
 
-    if xgoal_feats_df.empty:
+    # Use None instead of a shared DataFrame default, which avoids retaining mutable state across calls.
+    if xgoal_feats_df is None or xgoal_feats_df.empty:
         xgoal_feats_df = load_xgoal_features()
 
     # load the current cache
@@ -28,8 +38,11 @@ def update_player_cache(xgoal_feats_df=pd.DataFrame()):
 
     if new_players:
         print(f"Found {len(new_players)} new players...")
-        for player_id in new_players:
-            print(f"\tUpdating {player_id} [{list(new_players).index(player_id)+1}/{len(new_players)}]")
+        new_player_frames = []
+        # Sorting makes API updates and cache writes deterministic across runs.
+        sorted_new_players = sorted(new_players)
+        for index, player_id in enumerate(sorted_new_players, start=1):
+            print(f"\tUpdating {player_id} [{index}/{len(sorted_new_players)}]")
 
             player_info = nhl_client.players.player_bio(player_id=player_id)
 
@@ -37,17 +50,24 @@ def update_player_cache(xgoal_feats_df=pd.DataFrame()):
             player_fname = player_info.get('bio', {}).get('firstName', {}).get('default', None)
             player_lname = player_info.get('bio', {}).get('lastName', {}).get('default', None)
 
-            new_player_df = pd.DataFrame({
+            new_player_frames.append(pd.DataFrame({
                 'playerId': [player_id],
                 'shootsCatches': [player_hand],
                 'firstName': [player_fname],
                 'lastName': [player_lname]
-                })
-            player_df = pd.concat([player_df, new_player_df], ignore_index=True)
+                }))
 
         # update the cache file
+        player_df = pd.concat([player_df, *new_player_frames], ignore_index=True)
         csvSave(player_df, cons.util_data_folder, 'player_handedness.csv')
 
 
 def load_player_cache():
+    '''
+    Loads the player cache from the CSV file.
+
+    Returns:
+        pd.DataFrame: DataFrame containing the cached player information.
+    '''
+
     return csvLoad(cons.util_data_folder, 'player_handedness.csv')

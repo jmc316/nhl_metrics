@@ -1,9 +1,8 @@
 import pandas as pd
 import constants as cons
-import xgoals.xgoal_feats as xgf
-import xgoals.xgoal_xgb as xgx
-
 from pathlib import Path
+import xgoals.xgoal_xgb as xgx
+import xgoals.xgoal_feats as xgf
 
 # identifiers and flags kept next to each shot's xG so it can be joined to goals, players and teams
 _PREDICTION_COLS = [cons.season_name_col, cons.game_id_col, 'eventId', 'sortOrder', 'homeTeamId', 'awayTeamId', 'shotTeamId',
@@ -11,13 +10,18 @@ _PREDICTION_COLS = [cons.season_name_col, cons.game_id_col, 'eventId', 'sortOrde
 
 
 def _save_xgoal_data(data_df, folder, filename):
+    '''Save the xG data to CSV files, one per season.'''
+
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
+    # Keep season files independent so later updates and model runs can replace only affected seasons.
     for season, season_df in data_df.groupby(cons.season_name_col, sort=False):
         season_df.to_csv(folder / filename.format(season=season), index=False)
 
 
 def _load_xgoal_data(folder, filename):
+    '''Load the xG data from CSV files, one per season.'''
+
     folder = Path(folder)
     pattern = filename.format(season='*')
     season_files = sorted(folder.glob(pattern))
@@ -28,6 +32,7 @@ def _load_xgoal_data(folder, filename):
 
 def update_xgoal_feature_sets(pbp_data_df=None):
     '''Build the shot features from the play-by-play data (loaded from disk if not given) and save one file per season.'''
+
     shot_df = xgf.update_xgoal_features(pbp_data_df)
     _save_xgoal_data(shot_df, cons.xgoal_feature_sets_folder, cons.xgoal_features_filename)
     return shot_df
@@ -35,12 +40,14 @@ def update_xgoal_feature_sets(pbp_data_df=None):
 
 def load_xgoal_features():
     '''Load the saved season shot feature files, sorted chronologically.'''
+
     shot_df = _load_xgoal_data(cons.xgoal_feature_sets_folder, cons.xgoal_features_filename)
     return shot_df.sort_values([cons.season_name_col, cons.game_id_col, 'sortOrder'], ignore_index=True)
 
 
 def load_xgoal_predictions():
     '''Load the saved season xG predictions.'''
+
     return _load_xgoal_data(cons.xgoal_predictions_folder, cons.xgoal_predictions_filename)
 
 
@@ -94,6 +101,7 @@ def aggregate_game_xgoals(scored_df):
 
 def load_xgoal_game_data():
     '''Load the saved season game-level xG files.'''
+
     return _load_xgoal_data(cons.xgoal_game_folder, cons.xgoal_game_filename)
 
 
@@ -116,9 +124,11 @@ def predict_xgoals(shot_df, *, save_predictions=True):
 
 def run_xgoal_pipeline(pbp_data_df=None):
     '''Rebuild the shot features, train and register the xG model, then save out-of-fold xG for every shot.'''
+
     update_xgoal_feature_sets(pbp_data_df)
     shot_df = load_xgoal_features()
     train_xgoal_model(shot_df)
+
     return predict_xgoals(shot_df)
 
 

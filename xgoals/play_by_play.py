@@ -1,12 +1,19 @@
 import os
 import ast
 import pandas as pd
+from functools import lru_cache
 import constants as cons
 from nhlpy import NHLClient
 from schedule import load_sched_df
 from utils.file_utils import csvLoad, csvSave
 
 nhl_client = NHLClient()
+
+
+@lru_cache(maxsize=4096)
+def _parse_pbp_value(value):
+    # Repeated CSV values such as period and detail dictionaries are parsed only once.
+    return ast.literal_eval(value) if isinstance(value, str) else value
 
 
 def update_pbp_data():
@@ -38,6 +45,8 @@ def update_pbp_data():
         print('Play-by-play data is consistent with the schedule data.')
         return
 
+    # Defer concatenation until all API responses are collected to avoid repeated DataFrame copies.
+    new_pbp_frames = []
     for gameId in missing_game_ids:
         print(f'Processing game: {gameId}')
         
@@ -55,13 +64,17 @@ def update_pbp_data():
         pbp_df_indiv[cons.away_team_name_col] = sched_df_saved.loc[sched_df_saved[cons.game_id_col] == gameId, cons.away_team_name_col].values[0]
         pbp_df_indiv['homeTeamId'] = pbp_response['homeTeam']['id']
         pbp_df_indiv['awayTeamId'] = pbp_response['awayTeam']['id']
-        pbp_df_indiv['timeRemaining'] = pbp_df_indiv['timeRemaining'].str.split(':').apply(lambda x: int(x[0]) * 60 + int(x[1]))
+        time_parts = pbp_df_indiv['timeRemaining'].str.split(':', expand=True).astype(int)
+        pbp_df_indiv['timeRemaining'] = time_parts[0] * 60 + time_parts[1]
         pbp_df_indiv['details'] = pbp_df_indiv['details'].fillna('{}')
         pbp_df_indiv.drop(columns=['timeInPeriod'], inplace=True)
         pbp_df_indiv.insert(0, 'gameId', pbp_df_indiv.pop('gameId'))
         pbp_df_indiv.insert(0, 'seasonName', pbp_df_indiv.pop('seasonName'))
         pbp_df_indiv.insert(0, 'gameId', pbp_df_indiv.pop('gameId'))
-        pbp_df = pd.concat([pbp_df, pbp_df_indiv], ignore_index=True)
+        new_pbp_frames.append(pbp_df_indiv)
+
+    if new_pbp_frames:
+        pbp_df = pd.concat([pbp_df, *new_pbp_frames], ignore_index=True)
 
     # create a list of the files to save
     seasons_to_update = list(missing_seasons)
@@ -87,18 +100,14 @@ def load_pbp_data():
     # a list of schedule files that have already been generated
     season_pbp_list = [file for file in os.listdir(cons.pbp_data_folder) if file.endswith(cons.pbp_data_filename.format(season=''))]
 
-    # initialize empty dataframe to store the saved season schedule data
-    pbp_df_saved = pd.DataFrame()
-
-    # loop through each schedule file and concatenate it to the season schedule dataframe
+    season_frames = []
     for filename in season_pbp_list:
         print(f'\tLoading PBP data for season: {filename[:8]}...')
-        if pbp_df_saved.empty:
-            pbp_df_saved = load_pbp_df(filename[:8])
-        else:
-            pbp_df_saved = pd.concat([pbp_df_saved, load_pbp_df(filename[:8])], ignore_index=True)
+        season_frames.append(load_pbp_df(filename[:8]))
 
-    return pbp_df_saved
+    if not season_frames:
+        return pd.DataFrame()
+    return pd.concat(season_frames, ignore_index=True)
 
 
 def load_pbp_df(season_name):
@@ -131,7 +140,7 @@ def clean_pbp_df(data_df):
     '''
 
     data_df['situationCode'] = data_df['situationCode'].astype('Int64')
-    data_df['periodDescriptor'] = data_df['periodDescriptor'].apply(lambda x: ast.literal_eval(x) if isinstance(x, str) else x)
-    data_df['details'] = data_df['details'].apply(lambda x: ast.literal_eval(x) if isinstance(x, str) else x)
+    data_df['periodDescriptor'] = data_df['periodDescriptor'].map(_parse_pbp_value)
+    data_df['details'] = data_df['details'].map(_parse_pbp_value)
 
     return data_df

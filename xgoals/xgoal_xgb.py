@@ -11,8 +11,8 @@ import constants as cons
 from mlflow import MlflowClient
 from datetime import datetime as dt
 from mlflow.models import infer_signature
-from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 from utils.mlflow_utils import suppress_dependency_mismatch_warning
+from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 
 # the same local DB the other models use
 mlflow.set_tracking_uri("sqlite:///mlflow.db")
@@ -63,10 +63,11 @@ class XGoalModel(mlflow.pyfunc.PythonModel):
     def _design(self, df, fit=False):
         '''One-hot encoded float matrix of the features, aligned to the training columns.'''
         categorical = [col for col in cons.xgoal_categorical_features if col in self.feature_list]
-        x = pd.get_dummies(df[self.feature_list], columns=categorical, dtype=float)
+        # float32 keeps the encoded matrices and DMatrix inputs lightweight and consistent.
+        x = pd.get_dummies(df[self.feature_list], columns=categorical, dtype='float32')
         if fit:
             self.columns = list(x.columns)
-        return x.reindex(columns=self.columns, fill_value=0.0).astype('float64')
+        return x.reindex(columns=self.columns, fill_value=0.0).astype('float32')
 
     def fit(self, df, feature_list, label=cons.xgoal_label_col):
         '''Trains the booster on the modelable shots of df.'''
@@ -144,9 +145,15 @@ def walk_forward_validate(actual_df, feature_list):
 
     label = cons.xgoal_label_col
     fold_results = []
+    modelable_df = modelable_rows(actual_df)
+    # Split once and reuse each season frame for both training and validation folds.
+    season_frames = {
+        season: season_df
+        for season, season_df in modelable_df.groupby(cons.season_name_col, sort=False)
+    }
     for i in range(1, len(seasons)):
-        train_df = modelable_rows(actual_df[actual_df[cons.season_name_col].isin(seasons[:i])])
-        val_df = modelable_rows(actual_df[actual_df[cons.season_name_col] == seasons[i]])
+        train_df = pd.concat([season_frames[season] for season in seasons[:i]], ignore_index=True)
+        val_df = season_frames[seasons[i]]
 
         val_model = XGoalModel().fit(train_df, feature_list)
         metrics = xgoal_metrics(val_df[label], val_model.predict_proba(val_df), train_df[label].mean())
@@ -186,9 +193,17 @@ def out_of_fold_xgoals(shot_df, feature_list=None):
         raise ValueError('Out-of-fold xG needs at least two seasons of shots.')
 
     xg = pd.Series(np.nan, index=shot_df.index, name=cons.xgoal_prob_col)
+    modelable_df = modelable_rows(shot_df)
+    # Cache season splits so holdout predictions do not repeatedly filter the full shot table.
+    season_frames = {
+        season: season_df
+        for season, season_df in modelable_df.groupby(cons.season_name_col, sort=False)
+    }
     for season in seasons:
-        model = XGoalModel().fit(shot_df[shot_df[cons.season_name_col] != season], feature_list)
-        season_df = modelable_rows(shot_df[shot_df[cons.season_name_col] == season])
+        # Leave the current season out so its shots are never used to train their own xG values.
+        train_df = pd.concat([season_frames[other] for other in seasons if other != season], ignore_index=True)
+        model = XGoalModel().fit(train_df, feature_list)
+        season_df = season_frames[season]
         xg.loc[season_df.index] = model.predict_proba(season_df)
 
     return xg
