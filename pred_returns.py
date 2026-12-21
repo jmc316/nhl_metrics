@@ -82,7 +82,7 @@ def daily_bankrolls(odds_data, kelly_col, bankroll_init):
 
 def daily_probability(today_dt, date_since, season, display_graphic=True):
     '''
-    Computes Kelly-criterion betting returns for all predicted games between date_since and today_dt.
+    Computes Kelly and flat one-unit betting returns for predicted games between date_since and today_dt.
 
     Parameters:
     today_dt (str): The current date in 'YYYY-MM-DD' format.
@@ -91,7 +91,7 @@ def daily_probability(today_dt, date_since, season, display_graphic=True):
     display_graphic (bool, optional): Whether to display the cumulative bankroll growth graph (default: True).
 
     Returns:
-    None
+    tuple: The ending half- and quarter-Kelly bankrolls, or None if predictions are unavailable.
     '''
 
     # load the schedule data with game results
@@ -123,16 +123,18 @@ def daily_probability(today_dt, date_since, season, display_graphic=True):
     odds_data.loc[odds_data[cons.home_odds_col] < 0, cons.home_implied_prob_col] = (abs(odds_data[cons.home_odds_col]) / (abs(odds_data[cons.home_odds_col])+100)) * 100
     odds_data.loc[odds_data[cons.away_odds_col] < 0, cons.away_implied_prob_col] = (abs(odds_data[cons.away_odds_col]) / (abs(odds_data[cons.away_odds_col])+100)) * 100
 
-    # add a row that is the odds of the winner if the correct prediction was made, else 0
-    odds_data[cons.winner_odds_col] = odds_data.apply(
-        lambda row: row[cons.home_odds_col] if row[cons.cor_outcome_col] == 1 and row[cons.home_team_score_col] > row[cons.away_team_score_col]
-            else (row[cons.away_odds_col] if row[cons.cor_outcome_col] == 1 and row[cons.home_team_score_col] < row[cons.away_team_score_col]
-                else 0), axis=1)
-
     # create value column and Kelly stake fractions
     odds_data = add_kelly_columns(odds_data)
 
-    kelly_full_col = cons.kelly_per_col.format(size='full')
+    pick_home = picks_home(odds_data)
+    home_won = odds_data[cons.home_team_score_col] > odds_data[cons.away_team_score_col]
+    away_won = odds_data[cons.home_team_score_col] < odds_data[cons.away_team_score_col]
+    pick_won = (pick_home & home_won) | (~pick_home & away_won)
+    pick_odds = odds_data[cons.home_odds_col].where(pick_home, odds_data[cons.away_odds_col])
+    pick_net_odds = odds_data[cons.home_net_odds_col].where(pick_home, odds_data[cons.away_net_odds_col])
+    odds_data[cons.winner_odds_col] = pick_odds.where(pick_won, 0)
+
+    # kelly_full_col = cons.kelly_per_col.format(size='full')
     kelly_hlf_col = cons.kelly_per_col.format(size='hlf')
     kelly_qtr_col = cons.kelly_per_col.format(size='qtr')
 
@@ -140,25 +142,27 @@ def daily_probability(today_dt, date_since, season, display_graphic=True):
     # bankroll on each game, where a day's bankroll reflects the prior day's wins/losses
     odds_data[cons.game_date_col] = odds_data[cons.starttime_est_col].dt.date
 
-    # multiplier applied to a game's stake: odds payout if won, -1 if lost, 0 if no bet was placed
-    odds_data[cons.stake_multiplier_col] = -1.0
-    odds_data.loc[odds_data[cons.winner_odds_col] > 0, cons.stake_multiplier_col] = odds_data[cons.winner_odds_col] / 100
-    odds_data.loc[odds_data[cons.winner_odds_col] < 0, cons.stake_multiplier_col] = 100 / abs(odds_data[cons.winner_odds_col])
-    odds_data.loc[odds_data[kelly_full_col].isna(), cons.stake_multiplier_col] = 0.0
+    # Use net odds on a win and -1 on a loss; leave games without a result or usable odds unsettled.
+    odds_data[cons.stake_multiplier_col] = pick_net_odds.where(pick_won, -1.0).where(
+        pick_net_odds.notna() & (home_won | away_won))
+    flat_all_col = f'{cons.winnings_col}_1u_all'
+    flat_ev_col = f'{cons.winnings_col}_1u_ev'
+    odds_data[flat_all_col] = odds_data[cons.stake_multiplier_col]
+    odds_data[flat_ev_col] = odds_data[flat_all_col].where(odds_data[cons.expected_value_col] > 0, 0.0)
 
     bankroll_init = 100.0
-    bankroll_full_by_date, _ = daily_bankrolls(odds_data, kelly_full_col, bankroll_init)
+    # bankroll_full_by_date, _ = daily_bankrolls(odds_data, kelly_full_col, bankroll_init)
     bankroll_hlf_by_date, _ = daily_bankrolls(odds_data, kelly_hlf_col, bankroll_init)
     bankroll_qtr_by_date, _ = daily_bankrolls(odds_data, kelly_qtr_col, bankroll_init)
 
-    bankroll_full_col = f'{cons.bankroll_col}_full'
+    # bankroll_full_col = f'{cons.bankroll_col}_full'
     bankroll_hlf_col = f'{cons.bankroll_col}_hlf'
     bankroll_qtr_col = f'{cons.bankroll_col}_qtr'
-    odds_data[bankroll_full_col] = odds_data[cons.game_date_col].map(bankroll_full_by_date)
+    # odds_data[bankroll_full_col] = odds_data[cons.game_date_col].map(bankroll_full_by_date)
     odds_data[bankroll_hlf_col] = odds_data[cons.game_date_col].map(bankroll_hlf_by_date)
     odds_data[bankroll_qtr_col] = odds_data[cons.game_date_col].map(bankroll_qtr_by_date)
 
-    odds_data[f'{cons.winnings_col}_full'] = odds_data[kelly_full_col] * odds_data[bankroll_full_col] * odds_data[cons.stake_multiplier_col]
+    # odds_data[f'{cons.winnings_col}_full'] = odds_data[kelly_full_col] * odds_data[bankroll_full_col] * odds_data[cons.stake_multiplier_col]
     odds_data[f'{cons.winnings_col}_hlf'] = odds_data[kelly_hlf_col] * odds_data[bankroll_hlf_col] * odds_data[cons.stake_multiplier_col]
     odds_data[f'{cons.winnings_col}_qtr'] = odds_data[kelly_qtr_col] * odds_data[bankroll_qtr_col] * odds_data[cons.stake_multiplier_col]
 
@@ -173,11 +177,13 @@ def daily_probability(today_dt, date_since, season, display_graphic=True):
     # full_kelly_return = odds_data.loc[odds_data[cons.starttime_est_col].dt.date >= pd.to_datetime(date_since).date(), f'{cons.winnings_col}_full'].sum()
     half_kelly_return = odds_data.loc[odds_data[cons.starttime_est_col].dt.date >= pd.to_datetime(date_since).date(), f'{cons.winnings_col}_hlf'].sum()
     qtr_kelly_return = odds_data.loc[odds_data[cons.starttime_est_col].dt.date >= pd.to_datetime(date_since).date(), f'{cons.winnings_col}_qtr'].sum()
+    flat_returns = odds_data.loc[odds_data[cons.game_date_col] >= pd.to_datetime(date_since).date(), [flat_all_col, flat_ev_col]].sum()
 
     if pd.notna(playoff_st_dt):
-        full_kelly_playoff_return = odds_data.loc[odds_data[cons.starttime_est_col].dt.date >= playoff_st_dt, f'{cons.winnings_col}_full'].sum()
+        # full_kelly_playoff_return = odds_data.loc[odds_data[cons.starttime_est_col].dt.date >= playoff_st_dt, f'{cons.winnings_col}_full'].sum()
         half_kelly_playoff_return = odds_data.loc[odds_data[cons.starttime_est_col].dt.date >= playoff_st_dt, f'{cons.winnings_col}_hlf'].sum()
         qtr_kelly_playoff_return = odds_data.loc[odds_data[cons.starttime_est_col].dt.date >= playoff_st_dt, f'{cons.winnings_col}_qtr'].sum()
+        flat_playoff_returns = odds_data.loc[odds_data[cons.game_date_col] >= playoff_st_dt, [flat_all_col, flat_ev_col]].sum()
 
     # print a bunch of stats to the terminal for two date ranges: total season and playoffs
     total_daily_return = odds_data.loc[odds_data[cons.starttime_est_col].dt.date == (pd.to_datetime(today_dt) - datetime.timedelta(days=1)).date(), f'{cons.winnings_col}_qtr'].sum()
@@ -199,22 +205,26 @@ def daily_probability(today_dt, date_since, season, display_graphic=True):
     print(f'\tModel Win Accuracy: {num_correct_preds/num_games:.2%} ({num_correct_preds}/{num_games})')
     # print(f'\tFull Kelly return: {full_kelly_return:.2f}')
     print(f'\tHalf Kelly return: {half_kelly_return:.2f}')
-    print(f'\tQuarter Kelly return: {qtr_kelly_return:.2f}\n')
+    print(f'\tQuarter Kelly return: {qtr_kelly_return:.2f}')
+    print(f'\t1u All Games return: {flat_returns[flat_all_col]:.2f}')
+    print(f'\t1u +EV return: {flat_returns[flat_ev_col]:.2f}\n')
 
     if pd.notna(playoff_st_dt) and (pd.to_datetime(today_dt).date() > playoff_st_dt):
         num_correct_preds = odds_data.loc[odds_data[cons.starttime_est_col].dt.date >= playoff_st_dt, cons.cor_outcome_col].sum()
         num_games = len(odds_data.loc[odds_data[cons.starttime_est_col].dt.date>=playoff_st_dt])
         print(f'Since playoffs start ({playoff_st_dt}):')
         print(f'\tModel Win Accuracy: {num_correct_preds/num_games:.2%} ({num_correct_preds}/{num_games})')
-        print(f'\tFull Kelly return: {full_kelly_playoff_return:.2f}')
+        # print(f'\tFull Kelly return: {full_kelly_playoff_return:.2f}')
         print(f'\tHalf Kelly return: {half_kelly_playoff_return:.2f}')
-        print(f'\tQuarter Kelly return: {qtr_kelly_playoff_return:.2f}\n')
+        print(f'\tQuarter Kelly return: {qtr_kelly_playoff_return:.2f}')
+        print(f'\t1u All Games return: {flat_playoff_returns[flat_all_col]:.2f}')
+        print(f'\t1u +EV return: {flat_playoff_returns[flat_ev_col]:.2f}\n')
 
     _, ax = plt.subplots()
 
     # create a column that is the sum of each day's winnings
-    odds_data_daily_full = odds_data.groupby(cons.game_date_col)[[f'{cons.winnings_col}_full', f'{cons.winnings_col}_hlf', f'{cons.winnings_col}_qtr']].sum().reset_index()
-    odds_data_daily_full['full_daily_return'] = odds_data_daily_full[f'{cons.winnings_col}_full'].cumsum()
+    odds_data_daily_full = odds_data.groupby(cons.game_date_col)[[f'{cons.winnings_col}_hlf', f'{cons.winnings_col}_qtr', flat_all_col, flat_ev_col]].sum().reset_index()
+    # odds_data_daily_full['full_daily_return'] = odds_data_daily_full[f'{cons.winnings_col}_full'].cumsum()
     odds_data_daily_full['hlf_daily_return'] = odds_data_daily_full[f'{cons.winnings_col}_hlf'].cumsum()
     odds_data_daily_full['qtr_daily_return'] = odds_data_daily_full[f'{cons.winnings_col}_qtr'].cumsum()
 
@@ -243,6 +253,8 @@ def daily_probability(today_dt, date_since, season, display_graphic=True):
     # ax.plot(list(odds_data_daily_full[cons.game_date_col]), list(odds_data_daily_full['full_daily_return']), color='red', label='Full Kelly')
     ax.plot(list(odds_data_daily_full[cons.game_date_col]), list(odds_data_daily_full['hlf_daily_return']), color='blue', label='Half Kelly')
     ax.plot(list(odds_data_daily_full[cons.game_date_col]), list(odds_data_daily_full['qtr_daily_return']), color='purple', label='Quarter Kelly')
+    ax.plot(odds_data_daily_full[cons.game_date_col], odds_data_daily_full[flat_all_col].cumsum(), color='orange', label='1u All Games')
+    ax.plot(odds_data_daily_full[cons.game_date_col], odds_data_daily_full[flat_ev_col].cumsum(), color='teal', label='1u +EV')
 
     # generate a plot chart for returns over the course of the time frame
     ax.set_title(f'Predictions Returns for {date_since} to {today_dt}')

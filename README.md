@@ -268,6 +268,12 @@ Kelly-criterion returns tracking and the per-game bet sizing printed with each
 prediction run (see [pred_returns.py](pred_returns.py)). Only the free `h2h`
 (moneyline) endpoint is used; no historical odds are pulled.
 
+The returns report compares half and quarter Kelly with two flat-stake strategies:
+**1u All Games** bets one unit on the model's pick in every game with usable
+odds, and **1u +EV** makes the same one-unit bet only when the pick has strictly
+positive expected value (the same eligibility as Kelly). Neither flat stake
+changes with bankroll size.
+
 ### Configuration
 
 The endpoint URL and sportsbook are set in [constants.py](constants.py) (`odds_url`,

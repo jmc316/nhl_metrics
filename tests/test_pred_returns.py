@@ -90,6 +90,54 @@ def test_same_day_games_stake_from_the_same_starting_bankroll():
     assert final == pytest.approx(100.0)
 
 
+def test_daily_probability_reports_flat_stakes_alongside_kelly(monkeypatch, capsys):
+    games = _bets([
+        (150, -180, 0.5, 0.5),
+        (175, -200, 0.4, 0.6),
+        (100, -120, 0.5, 0.5),
+        (-220, 200, 0.4, 0.6),
+        (np.nan, 150, 0.6, 0.4),
+    ])
+    games[cons.game_id_col] = range(len(games))
+    games[cons.home_team_name_col] = 'Montreal Canadiens'
+    games[cons.away_team_name_col] = 'Boston Bruins'
+    games[cons.starttime_est_col] = pd.to_datetime(['2026-01-01'] + ['2026-01-02'] * 4)
+    games[cons.home_team_score_col] = [3, 2, 3, 3, 2]
+    games[cons.away_team_score_col] = [2, 3, 2, 2, 3]
+    games[cons.cor_outcome_col] = [0, 1, 0, 0, 0]
+    games[cons.last_period_col] = 'REG'
+    schedule = pd.DataFrame({
+        cons.starttime_utc_col: pd.to_datetime(['2026-01-01 20:00', '2026-01-02 20:00'], utc=True),
+        cons.game_type_col: [2, 3],
+    })
+    odds_cols = [cons.home_odds_col, cons.away_odds_col]
+    merge_cols = [cons.game_id_col, cons.home_team_name_col, cons.away_team_name_col]
+    monkeypatch.setattr(pr, 'csvLoad', lambda folder, filename:
+                        schedule if filename.endswith(cons.season_sched_filename.format(season='20252026'))
+                        else games[merge_cols + odds_cols])
+    monkeypatch.setattr(pr, 'clean_schedule_df', lambda df: df)
+    monkeypatch.setattr(pr, 'prediction_analysis', lambda *_: games.drop(columns=odds_cols))
+    saved = []
+    plot_lines = {}
+    monkeypatch.setattr(pr, 'csvSave', lambda df, *_: saved.append(df))
+    monkeypatch.setattr(pr.plt, 'savefig', lambda *_, **__: plot_lines.update(
+        {line.get_label(): line.get_ydata() for line in pr.plt.gca().lines}))
+
+    bankrolls = pr.daily_probability('2026-01-04', '2026-01-01', '20252026')
+
+    assert bankrolls == pytest.approx((90, 95.625))
+    np.testing.assert_allclose(saved[0][f'{cons.winnings_col}_1u_all'], [1.5, 0.5, 1, -1, np.nan])
+    assert saved[0][f'{cons.winnings_col}_1u_ev'].tolist() == [1.5, 0, 0, -1, 0]
+    assert f'{cons.winnings_col}_full' not in saved[0]
+    assert plot_lines['1u All Games'] == pytest.approx([1.5, 2])
+    assert plot_lines['1u +EV'] == pytest.approx([1.5, 0.5])
+    summary, playoffs = capsys.readouterr().out.split('Since playoffs start')
+    assert '1u All Games return: 2.00' in summary
+    assert '1u +EV return: 0.50' in summary
+    assert '1u All Games return: 0.50' in playoffs
+    assert '1u +EV return: -1.00' in playoffs
+
+
 def _upcoming(odds_rows, probs):
     names = [('Boston Bruins', 'Montreal Canadiens')]
     pred = pd.DataFrame({
