@@ -36,8 +36,8 @@ def main():
     print('\n--- TRAINING SKL MODEL ---')
     train_model()
 
-    # print('\n--- YESTERDAY\'S GAME PREDICTIONS ---')
-    # yesterday_predict()
+    print('\n--- YESTERDAY\'S GAME PREDICTIONS ---')
+    yesterday_predict()
 
     print('\n--- TODAY\'S GAME PREDICTIONS ---')
     todate_predict()

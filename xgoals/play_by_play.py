@@ -43,7 +43,7 @@ def update_pbp_data():
 
     if not missing_game_ids:
         print('Play-by-play data is consistent with the schedule data.')
-        return
+        return pbp_df
 
     # Defer concatenation until all API responses are collected to avoid repeated DataFrame copies.
     new_pbp_frames = []
@@ -70,7 +70,6 @@ def update_pbp_data():
         pbp_df_indiv = pbp_df_indiv.drop(columns=['timeInPeriod'])
         pbp_df_indiv.insert(0, 'gameId', pbp_df_indiv.pop('gameId'))
         pbp_df_indiv.insert(0, 'seasonName', pbp_df_indiv.pop('seasonName'))
-        pbp_df_indiv.insert(0, 'gameId', pbp_df_indiv.pop('gameId'))
         new_pbp_frames.append(pbp_df_indiv)
 
     if new_pbp_frames:
