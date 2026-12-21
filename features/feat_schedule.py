@@ -71,7 +71,7 @@ def sched_features_update(data_df_in=None, verbose=False):
             home_days_rest = cons.days_rest_col.format(pre='home')
             away_days_rest = cons.days_rest_col.format(pre='away')
             data_df[cons.days_rest_col.format(pre='rel')] = data_df[home_days_rest] - data_df[away_days_rest]
-            data_df.drop(columns=[home_days_rest, away_days_rest], inplace=True)
+            data_df = data_df.drop(columns=[home_days_rest, away_days_rest])
             continue
 
         # add a binary feature indicating whether the game is played in an outdoor venue
@@ -86,17 +86,15 @@ def sched_features_update(data_df_in=None, verbose=False):
 
         # add a feature that counts the number of games played in the last N days for each team in each season
         if feature == cons.games_played_n_days_col:
-            for window in cons.sched_feat_windows:
-                if window in [7]:
-                    # if verbose: print(f'\t\tProcessing window: {window}')
-                    data_df = games_played_last_n_days(data_df, team_col=cons.home_team_name_col, n=window)
-                    data_df = games_played_last_n_days(data_df, team_col=cons.away_team_name_col, n=window)
+            for window in cons.games_played_feat_windows:
+                data_df = games_played_last_n_days(data_df, team_col=cons.home_team_name_col, n=window)
+                data_df = games_played_last_n_days(data_df, team_col=cons.away_team_name_col, n=window)
 
-                    # create relational feature, drop individual features
-                    home_games_played_col = cons.games_played_n_days_col.format(pre='home', n=window)
-                    away_games_played_col = cons.games_played_n_days_col.format(pre='away', n=window)
-                    data_df[cons.games_played_n_days_col.format(pre='rel', n=window)] = data_df[home_games_played_col] - data_df[away_games_played_col]
-                    data_df.drop(columns=[home_games_played_col, away_games_played_col], inplace=True)
+                # create relational feature, drop individual features
+                home_games_played_col = cons.games_played_n_days_col.format(pre='home', n=window)
+                away_games_played_col = cons.games_played_n_days_col.format(pre='away', n=window)
+                data_df[cons.games_played_n_days_col.format(pre='rel', n=window)] = data_df[home_games_played_col] - data_df[away_games_played_col]
+                data_df = data_df.drop(columns=[home_games_played_col, away_games_played_col])
             continue
 
         # add a feature that calculates the travel distance for each team in the last N days for each season
@@ -124,7 +122,7 @@ def sched_features_update(data_df_in=None, verbose=False):
                 home_tz_crossed_col = cons.crossed_tz_n_days_col.format(pre='home', n=window)
                 away_tz_crossed_col = cons.crossed_tz_n_days_col.format(pre='away', n=window)
                 data_df[cons.crossed_tz_n_days_col.format(pre='rel', n=window)] = data_df[home_tz_crossed_col] - data_df[away_tz_crossed_col]
-                data_df.drop(columns=[home_tz_crossed_col, away_tz_crossed_col], inplace=True)
+                data_df = data_df.drop(columns=[home_tz_crossed_col, away_tz_crossed_col])
             continue
 
         # add a feature that indicates the timezone of the venue for each game
@@ -245,7 +243,7 @@ def reg_game_num_perc(data_df, team_col):
     })
 
     # Within each team-season timeline, number the regular season games in chronological order.
-    all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col], inplace=True)
+    all_team_games = all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col])
     is_regular_season = all_team_games[game_type_col_name] == 2
     regular_season_games = all_team_games.loc[is_regular_season].copy()
     regular_season_group = regular_season_games.groupby([team_col_name, season_col_name], sort=False)
@@ -314,7 +312,7 @@ def playoff_game_num(data_df, team_col):
     })
 
     # Within each team-season timeline, number the playoff games in chronological order.
-    all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col], inplace=True)
+    all_team_games = all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col])
     is_playoffs = all_team_games[game_type_col_name] == 3
     playoff_group = all_team_games.loc[is_playoffs].groupby([team_col_name, season_col_name], sort=False)
 
@@ -376,7 +374,7 @@ def days_rest(data_df, team_col):
     })
 
     # Within each team-season timeline, compute days since that team's previous game.
-    all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col], inplace=True)
+    all_team_games = all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col])
     all_team_games[days_col_name] = all_team_games.groupby([team_col_name, season_col_name], sort=False)[game_date_col_name].diff().dt.days
 
     # Select either home-side or away-side values and align back to the original dataframe index.
@@ -447,7 +445,7 @@ def road_trip_sequence(data_df):
     })
 
     # Within each team-season timeline, compute the sequence of road games.
-    all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col], inplace=True)
+    all_team_games = all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col])
 
     # Consecutive away appearances reset to 0 whenever a home game occurs; group by the cumulative count of
     # home games so each cumcount() within a group directly gives the road trip sequence number.
@@ -512,11 +510,11 @@ def games_played_last_n_days(data_df, team_col, n):
     })
 
     # Within each team-season timeline, compute the rolling count of games played in the last N days.
-    all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col], inplace=True)
+    all_team_games = all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col])
 
     # Time-based rolling window with closed='left' counts prior games in [current - n days, current), excluding
     # the current game itself, matching the original >= start_date and < current_date semantics.
-    all_team_games.set_index(game_date_col_name, inplace=True)
+    all_team_games = all_team_games.set_index(game_date_col_name)
     all_team_games[games_played_col_name] = (
         all_team_games
         .groupby([team_col_name, season_col_name], sort=False)[row_id_col]
@@ -524,7 +522,7 @@ def games_played_last_n_days(data_df, team_col, n):
         .count()
         .to_numpy()
     )
-    all_team_games.reset_index(inplace=True)
+    all_team_games = all_team_games.reset_index()
 
     # Select either home-side or away-side values and align back to the original dataframe index.
     target_series = all_team_games.loc[
@@ -590,7 +588,7 @@ def travel_distance_last_n_days(data_df, team_col, n, backfill=True):
     })
     team_games = pd.concat([home_games, away_games], ignore_index=True)
     team_games = team_games.dropna(subset=[date_col])
-    team_games.sort_values(by=[team_key_col, season_key_col, date_col, row_id_col], inplace=True)
+    team_games = team_games.sort_values(by=[team_key_col, season_key_col, date_col, row_id_col])
 
     # Cache date and venue arrays per team-season for fast repeated lookups.
     team_history = {}
@@ -660,7 +658,7 @@ def travel_distance_last_n_days(data_df, team_col, n, backfill=True):
     else:
         data_df = pd.concat([data_df.loc[data_df[cons.last_period_col].notna()], data_df_target], ignore_index=True)
 
-    data_df.drop(columns=[venue_lat_col, venue_long_col], inplace=True)
+    data_df = data_df.drop(columns=[venue_lat_col, venue_long_col])
     
     return data_df
 
@@ -735,7 +733,7 @@ def time_zones_crossed_last_n_days(data_df, team_col, n):
     })
 
     # Within each team-season timeline, compute the time zones crossed traveling into each game.
-    all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col], inplace=True)
+    all_team_games = all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col])
     games_grouped = all_team_games.groupby([team_col_name, season_col_name], sort=False)
     tz_crossed_per_game = games_grouped[tz_offset_col_name].diff().abs()
 
@@ -857,7 +855,7 @@ def is_return_home_after_road_trip(data_df):
     })
 
     # Within each team-season timeline, recompute the road trip sequence (consecutive away games).
-    all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col], inplace=True)
+    all_team_games = all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col])
     is_away = all_team_games[source_col_name] == cons.away_team_name_col
     reset_group = (~is_away).groupby(
         [all_team_games[team_col_name], all_team_games[season_col_name]]
@@ -960,9 +958,8 @@ def playoff_series_score(data_df, backfill=True):
             np.where(away_scores > home_scores, away_arr, None)
         )
 
-        playoff_games.sort_values(
-            by=[season_key_col, team_low_col, team_high_col, date_col, row_id_col],
-            inplace=True
+        playoff_games = playoff_games.sort_values(
+            by=[season_key_col, team_low_col, team_high_col, date_col, row_id_col]
         )
 
         # Build cumulative wins per series so "wins before game i" can be read in O(1).

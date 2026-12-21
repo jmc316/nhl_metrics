@@ -18,6 +18,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.inspection import permutation_importance
 from sklearn.metrics import accuracy_score, roc_auc_score, log_loss, brier_score_loss
 from utils.mlflow_utils import suppress_dependency_mismatch_warning
+from utils.blend_model import RFLogisticBlend, tree_component
 
 # avoid garbage collection
 matplotlib.use('Agg')
@@ -53,14 +54,13 @@ def preprocess_feature_data(data_df_in):
     
     num_feats_window = []
     num_feats_window.append(cons.days_rest_col.format(pre='rel'))
-    num_feats_window.append(cons.games_played_n_days_col.format(pre='rel', n=7))
-    num_feats_window.append(cons.pk_per_n_col.format(pre='rel', n=5))
-    num_feats_window.append(cons.pk_per_n_col.format(pre='rel', n=20))
-    num_feats_window.append(cons.corsi_per_n_col.format(pre='rel', n=5))
-    num_feats_window.append(cons.xgoal_per_n_col.format(pre='rel', n=5))
-    num_feats_window.append(cons.xgoal_per_n_col.format(pre='rel', n=20))
-    num_feats_window.append('ev_'+cons.save_per_n_col.format(pre='rel', n=3))
-    num_feats_window.append('pp_'+cons.save_per_n_col.format(pre='rel', n=3))
+    num_feats_window.append(cons.games_played_n_days_col.format(pre='rel', n=3))
+    num_feats_window.append(cons.pk_per_n_col.format(pre='rel', n=15))
+    num_feats_window.append(cons.corsi_per_n_col.format(pre='rel', n=3))
+    num_feats_window.append(cons.xgoal_per_n_col.format(pre='rel', n=15))
+    num_feats_window.append(cons.xgoal_per_n_col.format(pre='rel', n=30))
+    num_feats_window.append('ev_'+cons.save_per_n_col.format(pre='rel', n=1))
+    num_feats_window.append('pp_'+cons.save_per_n_col.format(pre='rel', n=15))
     num_feats = num_feats_nonwindow + num_feats_window
 
     # boolean categorical features, keep as is for the model
@@ -249,7 +249,7 @@ def model_train(data_df, feature_list, save_model=True):
             mlflow_info = mlflow.sklearn.log_model(
                 final_model,
                 name="model", # older MLflow versions use artifact_path="model"
-                skops_trusted_types=["sklearn.tree._tree.Tree"],
+                skops_trusted_types=["sklearn.tree._tree.Tree", "numpy.dtype", "utils.blend_model.RFLogisticBlend"],
                 signature=signature,
                 input_example=X_log.head(5),
                 registered_model_name=cons.mlflow_model_name,
@@ -411,17 +411,18 @@ def init_model(random_state_in=None):
     - monotonic_cst:  Monotonic constraints (default is None)
     '''
 
-    model = RandomForestClassifier(
+    rf = RandomForestClassifier(
         n_estimators=300,
         random_state=random_state_in,
         n_jobs=-1,
-        max_depth=10,           # tuned hyperparameter
-        min_samples_leaf=45,    # tuned hyperparameter
+        max_depth=14,           # tuned jointly with the blend
+        min_samples_leaf=20,    # tuned jointly with the blend
         max_features='sqrt',    # tuned hyperparameter
         max_samples=1.0         # tuned hyperparameter
         )
 
-    return model
+    # the blend tolerates a less regularized forest than the forest alone; weight and alpha (1/C = 1/0.003) were tuned with it
+    return RFLogisticBlend(rf=rf, rf_weight=0.5, lr_alpha=1 / 0.003, lr_exclude_features=(cons.venue_col,))
 
 
 def explain_predictions(pred_data_x, model, home_team, away_team, game_date, today_dt, explainer=None):
@@ -443,7 +444,7 @@ def explain_predictions(pred_data_x, model, home_team, away_team, game_date, tod
 
     # allow the caller to build and reuse a single explainer across many predictions
     if explainer is None:
-        explainer = shap.TreeExplainer(model)
+        explainer = shap.TreeExplainer(tree_component(model))
 
     # Get SHAP values for the predictions you want to explain
     explanation = explainer(pred_data_x)

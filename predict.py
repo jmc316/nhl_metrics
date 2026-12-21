@@ -71,7 +71,7 @@ def predict_season(to_csv, rnd_prob, today_dt, feature_df = None, term_out=True,
     # print next game day's predictions into the terminal
     if term_out:
         # print(f'\nPredicted game results for {print_dt.strftime("%Y-%m-%d")}:')
-        explainer = shap.TreeExplainer(model)
+        explainer = shap.TreeExplainer(sklu.tree_component(model))
         for idx, row in first_pred_dt_df.iterrows():
 
             home_team = cons.team_name_addrev_map[row[cons.home_team_name_col]]
@@ -244,8 +244,8 @@ def clean_season_df(season_df):
     season_df[cons.starttime_est_col] = season_df[cons.starttime_utc_col].dt.tz_convert('EST')
     season_df[cons.season_name_col] = season_df[cons.season_name_col].astype(str)
 
-    season_df.sort_values(by=cons.starttime_utc_col, inplace=True)
-    season_df.reset_index(drop=True, inplace=True)
+    season_df = season_df.sort_values(by=cons.starttime_utc_col)
+    season_df = season_df.reset_index(drop=True)
 
     for col in season_df.columns:
         if pd.api.types.is_integer_dtype(season_df[col]):
@@ -321,7 +321,7 @@ def playoff_spot_predictions(today_dt, n=100, to_csv=True, seed=42):
     # initialize dataframe to store the count of playoff seeds for each team across all simulations; this will be used to calculate the probabilities of each team making the playoffs and their likely seed
     count_df = pd.DataFrame(columns=[cons.team_name_col, cons.div_1_val, cons.div_2_val, cons.div_3_val, cons.wc_1_val, cons.wc_2_val, cons.missed_val, cons.make_r2_val, cons.make_r3_val, cons.make_cup_final_val, cons.win_cup_val])
     count_df[cons.team_name_col] = list(cons.team_info.keys())
-    count_df.fillna(0, inplace=True)
+    count_df = count_df.fillna(0)
 
     # load the feature data before the loop
     feature_df = feature_data_load()

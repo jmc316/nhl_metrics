@@ -115,7 +115,7 @@ def team_features_update(data_df_in=None, verbose=False):
 
                 # only calculate relational feature if both the home and away corsi percentages are not null
                 data_df.loc[~data_df[home_corsi_col].isna() & ~data_df[away_corsi_col].isna(), cons.corsi_per_n_col.format(pre='rel', n=window)] = data_df[home_corsi_col] - data_df[away_corsi_col]
-                data_df.drop(columns=[home_corsi_col, away_corsi_col], inplace=True)
+                data_df = data_df.drop(columns=[home_corsi_col, away_corsi_col])
             continue
 
         if feature in (cons.xgoal_per_n_col, cons.xgoal_5v5_per_n_col):
@@ -143,7 +143,7 @@ def team_features_update(data_df_in=None, verbose=False):
                 data_df[rel_col] = (data_df[home_col] - data_df[away_col]).where(
                     data_df[[home_col, away_col]].notna().all(axis=1)
                 )
-                data_df.drop(columns=[home_col, away_col], inplace=True)
+                data_df = data_df.drop(columns=[home_col, away_col])
             continue
 
         # add a feature that calculates the fenwick percentage for the last n games played for each team
@@ -193,12 +193,12 @@ def team_features_update(data_df_in=None, verbose=False):
 
                 # only calculate relational feature if both the home and away penalty kill percentages are not null
                 data_df.loc[~data_df[home_pk_col].isna() & ~data_df[away_pk_col].isna(), cons.pk_per_n_col.format(pre='rel', n=window)] = data_df[home_pk_col] - data_df[away_pk_col]
-                data_df.drop(columns=[home_pk_col, away_pk_col], inplace=True)
+                data_df = data_df.drop(columns=[home_pk_col, away_pk_col])
 
         # add a feature that is a team's elo rating, which is a measure of team strength based on game results
         if feature == cons.elo_rat_col:
             data_df = compute_elo_ratings(data_df)
-            data_df.drop(columns=[cons.elo_rat_col.format(pre='home'), cons.elo_rat_col.format(pre='away')], inplace=True)
+            data_df = data_df.drop(columns=[cons.elo_rat_col.format(pre='home'), cons.elo_rat_col.format(pre='away')])
             continue
 
     if data_df_in.empty:
@@ -252,7 +252,7 @@ def points_percentage_feature_add(feature_df, debug, backfill, team_col, n=None)
         feature_df_new = feature_df.loc[feature_df[cons.point_per_n_col.format(pre=team_col[:4], n=n)].isna()]
         feature_df_new[cons.point_per_n_col.format(pre=team_col[:4], n=n)] = (feature_df_new[team_col[:4]+'Wins'] * 2 + feature_df_new[team_col[:4]+'OTLs']) / ((feature_df_new[team_col[:4]+'Wins'] + feature_df_new[team_col[:4]+'OTLs'] + feature_df_new[team_col[:4]+'Losses']) * 2)
         feature_df.update(feature_df_new[cons.point_per_n_col.format(pre=team_col[:4], n=n)])
-    feature_df.drop(columns=[team_col[:4]+'Wins', team_col[:4]+'OTLs', team_col[:4]+'Losses'], inplace=True)
+    feature_df = feature_df.drop(columns=[team_col[:4]+'Wins', team_col[:4]+'OTLs', team_col[:4]+'Losses'])
 
     return feature_df
 
@@ -322,7 +322,7 @@ def prevN_result(data_df, backfill, target_col, team_col, n):
 
     team_games = pd.concat([home_games, away_games], ignore_index=True)
     team_games = team_games.dropna(subset=[date_col])
-    team_games.sort_values(by=[team_key_col, season_key_col, date_col, row_id_col], inplace=True)
+    team_games = team_games.sort_values(by=[team_key_col, season_key_col, date_col, row_id_col])
 
     # Store per-team cumulative results so range totals can be answered in O(1).
     team_history = {}
@@ -424,7 +424,7 @@ def prevN_gpg(data_df, backfill, target_col, team_col, n, for_against):
 
     team_games = pd.concat([home_games, away_games], ignore_index=True)
     team_games = team_games.dropna(subset=[date_col])
-    team_games.sort_values(by=[team_key_col, season_key_col, date_col, row_id_col], inplace=True)
+    team_games = team_games.sort_values(by=[team_key_col, season_key_col, date_col, row_id_col])
 
     # Build per-team cumulative score history so each n-game sum is O(1) after bisect.
     team_history = {}
@@ -527,7 +527,7 @@ def prevN_corsi(data_df, backfill, target_col, team_col, n):
     team_games = pd.concat([home_games, away_games], ignore_index=True)
     team_games = team_games.dropna(subset=[date_col])
 
-    team_games.sort_values(by=[team_key_col, season_key_col, date_col, row_id_col], inplace=True)
+    team_games = team_games.sort_values(by=[team_key_col, season_key_col, date_col, row_id_col])
 
     # Build per-team cumulative corsi history so each n-game average is O(1) after bisect.
     team_history = {}
@@ -596,7 +596,7 @@ def prevN_xgoal(data_df, target_col, team_col, n, strength='all'):
     team_games = pd.concat([home_games, away_games], ignore_index=True).dropna(
         subset=['_game_date', '_xg_share']
     )
-    team_games.sort_values(['_team', '_season', '_game_date', '_row_id'], inplace=True)
+    team_games = team_games.sort_values(['_team', '_season', '_game_date', '_row_id'])
 
     history = {}
     for key, group in team_games.groupby(['_team', '_season'], sort=False):
@@ -678,7 +678,7 @@ def prevN_fenwick(data_df, target_col, backfill, team_col, n, data_df_target=Non
     team_games = pd.concat([home_games, away_games], ignore_index=True)
     team_games = team_games.dropna(subset=[date_col])
 
-    team_games.sort_values(by=[team_key_col, season_key_col, date_col, row_id_col], inplace=True)
+    team_games = team_games.sort_values(by=[team_key_col, season_key_col, date_col, row_id_col])
 
     # Build per-team cumulative fenwick history so each n-game average is O(1) after bisect.
     team_history = {}
@@ -726,7 +726,7 @@ def prevN_fenwick(data_df, target_col, backfill, team_col, n, data_df_target=Non
     return data_df
 
 
-def compute_elo_ratings(data_df, k=6, home_advantage=25, season_regress_factor=0.75, starting_elo=1500):
+def compute_elo_ratings(data_df, k=6, home_advantage=100, season_regress_factor=0.75, starting_elo=1500):
     '''
     Adds home/away/relative pre-game Elo rating columns, updating each team's rating chronologically
     after every completed game (with a partial regression to the mean at the start of each new season).
@@ -851,7 +851,7 @@ def add_ppper(data_df, team_col, n):
 
     team_games = pd.concat([home_games, away_games], ignore_index=True)
     team_games = team_games.dropna(subset=[date_col])
-    team_games.sort_values(by=[team_key_col, season_key_col, date_col, row_id_col], inplace=True)
+    team_games = team_games.sort_values(by=[team_key_col, season_key_col, date_col, row_id_col])
 
     # build per-team cumulative pp goal/opportunity history so each n-game percentage is O(1) after bisect
     team_history = {}
@@ -944,7 +944,7 @@ def add_pkper(data_df, team_col, n):
 
     team_games = pd.concat([home_games, away_games], ignore_index=True)
     team_games = team_games.dropna(subset=[date_col])
-    team_games.sort_values(by=[team_key_col, season_key_col, date_col, row_id_col], inplace=True)
+    team_games = team_games.sort_values(by=[team_key_col, season_key_col, date_col, row_id_col])
 
     # build per-team cumulative pk goal-against/opportunity history so each n-game percentage is O(1) after bisect
     team_history = {}

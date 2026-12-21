@@ -237,9 +237,9 @@ def update_odds_file():
     odds_df[cons.home_team_score_col] = odds_df[cons.home_team_score_col + '_y']
     odds_df[cons.away_team_score_col] = odds_df[cons.away_team_score_col + '_y']
     odds_df[cons.last_period_col] = odds_df[cons.last_period_col + '_y']
-    odds_df.drop(columns=[cons.home_team_score_col + '_x', cons.home_team_score_col + '_y',
+    odds_df = odds_df.drop(columns=[cons.home_team_score_col + '_x', cons.home_team_score_col + '_y',
                           cons.away_team_score_col + '_x', cons.away_team_score_col + '_y',
-                          cons.last_period_col + '_x', cons.last_period_col + '_y'], inplace=True)
+                          cons.last_period_col + '_x', cons.last_period_col + '_y'])
 
     # reset the column order
     col_order = [cons.game_id_col, cons.season_name_col, cons.game_type_col, cons.starttime_utc_col,

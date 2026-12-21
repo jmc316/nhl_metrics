@@ -37,9 +37,9 @@ def playoff_tree_predictions(regular_season_df, season_results_df, today_dt, ter
 
     # if the points columns are in the season results dataframe, remove them to avoid confusing the model
     if cons.home_team_points_col in regular_season_df.columns:
-        regular_season_df.drop(columns=[cons.home_team_points_col], inplace=True)
+        regular_season_df = regular_season_df.drop(columns=[cons.home_team_points_col])
     if cons.away_team_points_col in regular_season_df.columns:
-        regular_season_df.drop(columns=[cons.away_team_points_col], inplace=True)
+        regular_season_df = regular_season_df.drop(columns=[cons.away_team_points_col])
     
     current_season = regular_season_df[cons.season_name_col].max()
 
@@ -130,11 +130,11 @@ def playoff_tree_predictions(regular_season_df, season_results_df, today_dt, ter
                     # if there has already been a winner in this series, update the matchup with the series winner and score
                     if (last_series_game[cons.home_team_series_score_col] == 3) & (last_series_game[home_prob_col] > last_series_game[away_prob_col]):
                         matchup.set_series_results(last_series_game[cons.home_team_name_col], last_series_game[cons.away_team_name_col], last_series_game[cons.away_team_series_score_col])
-                        playoff_df.drop(index=playoff_df.loc[(playoff_df[cons.starttime_est_col] > last_series_game[cons.starttime_est_col]) &
+                        playoff_df = playoff_df.drop(index=playoff_df.loc[(playoff_df[cons.starttime_est_col] > last_series_game[cons.starttime_est_col]) &
                                                             (((playoff_df[cons.home_team_name_col] == last_series_game[cons.home_team_name_col]) &
                                                             (playoff_df[cons.away_team_name_col] == last_series_game[cons.away_team_name_col])) |
                                                             ((playoff_df[cons.home_team_name_col] == last_series_game[cons.away_team_name_col]) &
-                                                            (playoff_df[cons.away_team_name_col] == last_series_game[cons.home_team_name_col])))].index, inplace=True)
+                                                                                    (playoff_df[cons.away_team_name_col] == last_series_game[cons.home_team_name_col])))].index)
                         series_finished.append({
                             'team1': matchup.get_series_winner(),
                             'team2': matchup.get_series_loser(),
@@ -143,11 +143,11 @@ def playoff_tree_predictions(regular_season_df, season_results_df, today_dt, ter
                         })
                     elif (last_series_game[cons.away_team_series_score_col] == 3) & (last_series_game[away_prob_col] > last_series_game[home_prob_col]):
                         matchup.set_series_results(last_series_game[cons.away_team_name_col], last_series_game[cons.home_team_name_col], last_series_game[cons.home_team_series_score_col])
-                        playoff_df.drop(index=playoff_df.loc[(playoff_df[cons.starttime_est_col] > last_series_game[cons.starttime_est_col]) &
+                        playoff_df = playoff_df.drop(index=playoff_df.loc[(playoff_df[cons.starttime_est_col] > last_series_game[cons.starttime_est_col]) &
                                                             (((playoff_df[cons.home_team_name_col] == last_series_game[cons.home_team_name_col]) &
                                                             (playoff_df[cons.away_team_name_col] == last_series_game[cons.away_team_name_col])) |
                                                             ((playoff_df[cons.home_team_name_col] == last_series_game[cons.away_team_name_col]) &
-                                                            (playoff_df[cons.away_team_name_col] == last_series_game[cons.home_team_name_col])))].index, inplace=True)
+                                                                                    (playoff_df[cons.away_team_name_col] == last_series_game[cons.home_team_name_col])))].index)
                         series_finished.append({
                             'team1': matchup.get_series_winner(),
                             'team2': matchup.get_series_loser(),
@@ -500,7 +500,7 @@ def create_playoff_round_schedule(all_matchups, venue_map_df, feature_df, playof
         feature_df[cons.season_name_col] == season_name, [cons.game_time_secs_est_col, cons.venue_col]].value_counts(), columns=['count'])
     game_time_df = game_time_df.loc[game_time_df['count'] > 5]
     game_time_df = game_time_df.loc[game_time_df.groupby(cons.venue_col)['count'].idxmax()]
-    game_time_df.reset_index(inplace=True)
+    game_time_df = game_time_df.reset_index()
     venue_game_time_map = dict(zip(game_time_df[cons.venue_col], game_time_df[cons.game_time_secs_est_col].astype(int)))
 
     # loop through matchups
@@ -600,8 +600,8 @@ def venue_map_load(regular_season_df):
         regular_season_df[cons.season_name_col]==max(regular_season_df[cons.season_name_col])][[
             cons.home_team_name_col, cons.venue_col, cons.venue_timezone_col]].value_counts(), columns=['count'])
     venue_map_df = venue_map_df.loc[venue_map_df['count'] > 20]
-    venue_map_df.drop(columns=['count'], inplace=True)
-    venue_map_df.reset_index(inplace=True)
+    venue_map_df = venue_map_df.drop(columns=['count'])
+    venue_map_df = venue_map_df.reset_index()
 
     return venue_map_df
 
@@ -658,7 +658,7 @@ def series_final_check(playoff_df, playoff_df_filt, all_matchups, game_dt):
                                                     (playoff_df[cons.away_team_name_col] == row[cons.away_team_name_col])) |
                                                     ((playoff_df[cons.home_team_name_col] == row[cons.away_team_name_col]) &
                                                     (playoff_df[cons.away_team_name_col] == row[cons.home_team_name_col])))].index
-            playoff_df.drop(index=indeces_drop, inplace=True)
+            playoff_df = playoff_df.drop(index=indeces_drop)
 
         # print out the series results
         if home_team_wins:

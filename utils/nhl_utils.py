@@ -30,7 +30,7 @@ def nhl_team_standings(season_name, today_dt=dt.now().date().strftime(cons.date_
             data_df[cons.wildcard_sequence_col]==0, cons.division_sequence_col].astype(str)
         data_df.loc[data_df[cons.wildcard_sequence_col]>=3, cons.playoff_seed_col] = cons.missed_val
 
-        data_df.rename(columns={'points': cons.total_points_col}, inplace=True)
+        data_df = data_df.rename(columns={'points': cons.total_points_col})
         data_df[cons.team_name_col] = data_df[cons.team_name_col]
 
         # rename the team name column to be the default team name column for consistency across dataframes
@@ -89,12 +89,11 @@ def _sort_conference_wildcard_spots(conf_df):
     )
     sort_df[points_sort] = pd.to_numeric(sort_df[cons.total_points_col], errors='coerce').fillna(-np.inf)
 
-    sort_df.sort_values(
+    sort_df = sort_df.sort_values(
         by=[seed_group, div_sort, points_sort],
-        ascending=[True, True, False],
-        inplace=True
+        ascending=[True, True, False]
     )
-    sort_df.drop(columns=[seed_group, div_sort, points_sort], inplace=True)
+    sort_df = sort_df.drop(columns=[seed_group, div_sort, points_sort])
 
     return sort_df
 
@@ -188,14 +187,14 @@ def home_away_accumulation(home_df, away_df, stat_col, keep_segregated_cols=Fals
     merged_df = pd.merge(home_df, away_df, left_on=cons.home_team_name_col, right_on=cons.away_team_name_col)
     merged_df[f'total{stat_col}'] = merged_df[f'homeTeam{stat_col}'] + merged_df[f'awayTeam{stat_col}']
     if not keep_segregated_cols:
-        merged_df.drop(columns=[f'homeTeam{stat_col}', f'awayTeam{stat_col}'], inplace=True)
+        merged_df = merged_df.drop(columns=[f'homeTeam{stat_col}', f'awayTeam{stat_col}'])
     else:
-        merged_df.rename(columns={f'homeTeam{stat_col}': f'totalHome{stat_col}',
-                                  f'awayTeam{stat_col}': f'totalAway{stat_col}'}, inplace=True)
-    merged_df.drop(columns=[cons.away_team_name_col], inplace=True)
-    merged_df.rename(columns={cons.home_team_name_col: cons.team_name_col}, inplace=True)
-    merged_df.sort_values(by=f'total{stat_col}', ascending=False, inplace=True)
-    merged_df.reset_index(drop=True, inplace=True)
+        merged_df = merged_df.rename(columns={f'homeTeam{stat_col}': f'totalHome{stat_col}',
+                                  f'awayTeam{stat_col}': f'totalAway{stat_col}'})
+    merged_df = merged_df.drop(columns=[cons.away_team_name_col])
+    merged_df = merged_df.rename(columns={cons.home_team_name_col: cons.team_name_col})
+    merged_df = merged_df.sort_values(by=f'total{stat_col}', ascending=False)
+    merged_df = merged_df.reset_index(drop=True)
 
     return merged_df
 
@@ -314,11 +313,11 @@ def generate_final_standings(season_results, today_dt, to_csv=False):
         cons.final_standings_col_order.append(cons.fake_tiebreaker_col)
 
     # assign divisionSeed, conferenceSeed based on total points and tiebreakers within each division, conference
-    final_standings.sort_values(by=[cons.division_name_col] + cons.tiebreaker_cols, ascending=[True] + [False]*len(cons.tiebreaker_cols), inplace=True)
+    final_standings = final_standings.sort_values(by=[cons.division_name_col] + cons.tiebreaker_cols, ascending=[True] + [False]*len(cons.tiebreaker_cols))
     final_standings[cons.division_seed_col] = [val%8+1 for val in list(final_standings.reset_index(drop=True).reset_index().index)]
-    final_standings.sort_values(by=[cons.conference_name_col] + cons.tiebreaker_cols, ascending=[True] + [False]*len(cons.tiebreaker_cols), inplace=True)
+    final_standings = final_standings.sort_values(by=[cons.conference_name_col] + cons.tiebreaker_cols, ascending=[True] + [False]*len(cons.tiebreaker_cols))
     final_standings[cons.conference_seed_col] = [val%16+1 for val in list(final_standings.reset_index(drop=True).reset_index().index)]
-    final_standings.sort_values(by=cons.tiebreaker_cols, ascending=[False]*len(cons.tiebreaker_cols), inplace=True)
+    final_standings = final_standings.sort_values(by=cons.tiebreaker_cols, ascending=[False]*len(cons.tiebreaker_cols))
 
     # calculate playoff seed by including the top three teams from every division and then the top two remaining teams from each conference
     # division playoff spots are labelled as 'div_x', where x=[1, 2, 3] represents the division seed
@@ -327,10 +326,9 @@ def generate_final_standings(season_results, today_dt, to_csv=False):
     # wildcard playoff spots are labelled as 'wc_x', where x=[1, 2] represents the wildcard seed; non-playoff teams are labelled as 'Missed'
     missed_mask = final_standings[cons.playoff_seed_col] == cons.missed_val
     missed_df = final_standings.loc[missed_mask].copy()
-    missed_df.sort_values(
+    missed_df = missed_df.sort_values(
         by=[cons.conference_name_col] + cons.tiebreaker_cols + [cons.team_name_col],
-        ascending=[True] + [False] * len(cons.tiebreaker_cols) + [True],
-        inplace=True
+        ascending=[True] + [False] * len(cons.tiebreaker_cols) + [True]
     )
     missed_df['wildcard_rank'] = missed_df.groupby(cons.conference_name_col).cumcount() + 1
     missed_df[cons.playoff_seed_col] = np.where(
@@ -342,7 +340,7 @@ def generate_final_standings(season_results, today_dt, to_csv=False):
 
     # reorder the columns and sort the final standings by the tiebreaker columns in descending order
     final_standings = final_standings[cons.final_standings_col_order]
-    final_standings.sort_values(by=cons.tiebreaker_cols, ascending=[False]*len(cons.tiebreaker_cols), inplace=True)
+    final_standings = final_standings.sort_values(by=cons.tiebreaker_cols, ascending=[False]*len(cons.tiebreaker_cols))
 
     # save the updated season schedule with predictions to a new CSV file
     if to_csv:

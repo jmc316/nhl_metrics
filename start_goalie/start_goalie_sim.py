@@ -6,7 +6,7 @@ import pandas as pd
 import constants as cons
 import start_goalie.start_goalie_feats as sgf
 
-_STAT_COLS = ['toi', 'sa', 'saves', 'ga']
+_STAT_COLS = ['toi', 'sa', 'saves', 'ga', 'start_gsax']
 _SIM, _ORIG_GAME, _ORIG_TEAM, _ORIG_IDX, _STEP = '_sim', '_orig_game', '_orig_team', '_orig_idx', '_step'
 _GROUP_KEYS = [cons.game_id_col, cons.team_name_col]
 

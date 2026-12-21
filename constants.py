@@ -192,8 +192,9 @@ season_enddt = '06-30'
 cur_season_name = '20262027'
 est_tz = 'America/New_York'
 sched_feat_windows = [4, 7]
-team_feat_windows = [5, 20]
-goalie_feat_windows = [3] #, 15, 'Season']
+games_played_feat_windows = [3]
+team_feat_windows = [3, 15, 30]
+goalie_feat_windows = [1, 15] #, 'Season']
 goalie_feat_windows_2 = [7] # [1, 3, 5, 7, 9, 11, 13, 14, 'Season']
 goalie_feat_prefixes = [None, 'ev', 'pp', 'sh']
 odds_url = 'https://api.the-odds-api.com/v4/sports/icehockey_nhl/odds/'
@@ -233,10 +234,10 @@ player_feature_cols = sched_feature_cols + [home_lineup_col, away_lineup_col]
 # the current list of features used in the feature and model creation
 model_features = [elo_rat_col.format(pre='rel'), reg_game_num_perc_col.format(team='home'), lineup_strength_col.format(pre='rel'),
                   days_rest_col.format(pre='rel'),
-                  games_played_n_days_col.format(pre='rel', n=7), pk_per_n_col.format(pre='rel', n=5), pk_per_n_col.format(pre='rel', n=20),
-                  corsi_per_n_col.format(pre='rel', n=5),
-                  xgoal_per_n_col.format(pre='rel', n=5), xgoal_per_n_col.format(pre='rel', n=20),
-                  'ev_' + save_per_n_col.format(pre='rel', n=3), 'pp_' + save_per_n_col.format(pre='rel', n=3),
+                  games_played_n_days_col.format(pre='rel', n=3), pk_per_n_col.format(pre='rel', n=15),
+                  corsi_per_n_col.format(pre='rel', n=3),
+                  xgoal_per_n_col.format(pre='rel', n=15), xgoal_per_n_col.format(pre='rel', n=30),
+                  'ev_' + save_per_n_col.format(pre='rel', n=1), 'pp_' + save_per_n_col.format(pre='rel', n=15),
                   venue_col.format(pre='rel')
                   ]
 
@@ -319,7 +320,7 @@ def start_goalie_feature_list():
         'days_since_last_start', 'games_since_last_start', 'is_started_prev_game', 'dressed_last_game', 'pool_size',
         *[f'start_share_last_{w}_games' for w in start_goalie_share_windows if w != 20],
         *[f'starts_last_{d}_days' for d in start_goalie_day_windows],
-        'prev_start_gaa', 'prev_start_save_pct', 'prev_start_pulled',
+        'prev_start_gsax', 'gsax_last_5', 'prev_start_pulled',
         'start_streak', 'shots_last_7d', 'toi_last_7d',
         # team
         'team_rest_days', 'season_game_number', 'is_home',

@@ -176,7 +176,7 @@ def display_playoff_probability(pred_date, season, playoff_rd=0, matchups=None, 
 
     # Regular-season view keeps all teams alphabetized.
     if playoff_rd == 0:
-        df_prob.sort_values(cons.team_name_col, inplace=True)
+        df_prob = df_prob.sort_values(cons.team_name_col)
     # Playoff view filters to teams still alive in the selected round,
     # then applies bracket order so neighbors in the wheel match matchups.
     else:
@@ -193,13 +193,13 @@ def display_playoff_probability(pred_date, season, playoff_rd=0, matchups=None, 
             sort_order.append(matchup.get_team1())
             sort_order.append(matchup.get_team2())
         df_prob[cons.team_name_col] = pd.Categorical(df_prob[cons.team_name_col], categories=sort_order, ordered=True)
-        df_prob.sort_values(cons.team_name_col, inplace=True)
+        df_prob = df_prob.sort_values(cons.team_name_col)
 
     # Freeze row order into an ordered categorical so all downstream arrays,
     # colors, wedges, and logos stay aligned by the same team index.
     sort_order = df_prob[cons.team_name_col].tolist()
     df_prob[cons.team_name_col] = pd.Categorical(df_prob[cons.team_name_col], categories=sort_order, ordered=True)
-    df_prob.sort_values(cons.team_name_col, inplace=True)
+    df_prob = df_prob.sort_values(cons.team_name_col)
 
     teams = df_prob[cons.team_name_col].tolist()
     logo_paths = {team: cons.team_info[team]['logo'] for team in teams}

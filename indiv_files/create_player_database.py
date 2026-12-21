@@ -94,7 +94,7 @@ def backfill():
                 
     sched_df['homeTeamLineup'] = None
     sched_df['awayTeamLineup'] = None
-    sched_df.set_index('gameId', inplace=True)
+    sched_df = sched_df.set_index('gameId')
 
     for gameId in sched_df.index.unique():
 
@@ -131,7 +131,7 @@ def backfill():
         sched_df.at[gameId, 'homeTeamLineup'] = sorted(home_team_roster)
         sched_df.at[gameId, 'awayTeamLineup'] = sorted(away_team_roster)
 
-    sched_df.reset_index(inplace=True)
+    sched_df = sched_df.reset_index()
 
     for season in sched_df[cons.season_name_col].unique():
         print(f'Writing new data for season: {season}...')

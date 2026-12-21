@@ -29,7 +29,7 @@ including per-game SHAP explanations.
   - seed outcomes
   - reaching later rounds
   - winning the Stanley Cup
-- Refreshes upcoming moneylines from The Odds API and tracks simulated Kelly-criterion betting returns against the model's predictions.
+- Refreshes upcoming moneylines from The Odds API and compares simulated Kelly and flat-stake betting returns against the model's predictions.
 - Tracks model versions and live prediction accuracy with MLflow (see [Model Versioning And Monitoring](#model-versioning-and-monitoring)).
 - Provides a terminal UI for:
   - updating schedule and feature data
@@ -43,7 +43,7 @@ including per-game SHAP explanations.
 
 ## Model
 
-Game outcomes (home team win/loss) are predicted with a scikit-learn `RandomForestClassifier` (300 trees, `max_depth=10`, `min_samples_leaf=45`, `max_features='sqrt'`), defined in [utils/skl_utils.py](utils/skl_utils.py). The model is validated with a walk-forward, season-by-season split: for each season N (after the first), the model trains on all prior seasons and validates on season N, so validation always predicts strictly future data. A final model is then re-fit on all completed games for live predictions.
+Game outcomes (home team win/loss) are predicted with `RFLogisticBlend`, a 50/50 probability blend of a tuned scikit-learn `RandomForestClassifier` and regularized logistic regression, defined in [utils/blend_model.py](utils/blend_model.py) and [utils/skl_utils.py](utils/skl_utils.py). The random forest uses 300 trees, `max_depth=14`, `min_samples_leaf=20`, `max_features='sqrt'`, and `max_samples=1.0`; the logistic component uses median imputation, standardization, and the tuned regularization setting. The venue is excluded from the linear component. The model is validated with a walk-forward, season-by-season split: for each season N (after the first), the model trains on all prior seasons and validates on season N, so validation always predicts strictly future data. A final model is then re-fit on all completed games for live predictions.
 
 ### Features
 
@@ -52,11 +52,12 @@ The model is trained on the following relative (home-minus-away, unless noted) a
 - Relative team Elo rating
 - Home team's regular season game-number percentage (a proxy for how far into the season the game falls)
 - Relative lineup strength (weighted value of each team's active roster)
-- Relative days of rest and games played over the last 7 days
-- Relative penalty kill percentage over the last 5 and 20 games
-- Relative corsi percentage over the last 5 games
-- Relative all-strength xG share over the last 5 and 20 games
-- Relative even-strength and power-play starting goalie save percentage over the last 3 games
+- Relative days of rest and games played over the last 3 days
+- Relative penalty kill percentage over the last 15 games
+- Relative corsi percentage over the last 3 games
+- Relative all-strength xG share over the last 15 and 30 games
+- Relative even-strength starting goalie save percentage over the last 1 game
+- Relative power-play starting goalie save percentage over the last 15 games
 - Venue (label encoded)
 
 ### Validation Metrics
@@ -66,11 +67,11 @@ Metrics below are averaged across all walk-forward validation folds:
 | Metric | Value |
 | --- | --- |
 | Baseline Accuracy (always pick home team) | 0.5353 |
-| Model Validation Accuracy | 0.5890 |
+| Model Validation Accuracy | 0.5920 |
 | Target AUC | 0.64 |
-| Model Validation AUC | 0.6239 |
-| Model Validation Log Loss | 0.6681 |
-| Model Validation Brier Score | 0.2377 |
+| Model Validation AUC | 0.6326 |
+| Model Validation Log Loss | 0.6635 |
+| Model Validation Brier Score | 0.2357 |
 
 Permutation importance and pairwise feature correlations (>|0.7|) are also printed to the terminal at the end of each training run for further feature diagnostics.
 
@@ -263,9 +264,23 @@ After the schedule update, `daily_update.py` calls `update_odds_file()` in
 [odds.py](odds.py) as a separate step. It reads scores from the saved schedule,
 refreshes upcoming NHL moneylines from [The Odds API](https://the-odds-api.com/),
 and writes to `util_data/all_time_schedule_odds.csv`. The saved odds feed the
-Kelly-criterion returns tracking and the per-game bet sizing printed with each
+betting returns report and the per-game Kelly bet sizing printed with each
 prediction run (see [pred_returns.py](pred_returns.py)). Only the free `h2h`
 (moneyline) endpoint is used; no historical odds are pulled.
+
+### Betting returns
+
+- **Half Kelly** and **Quarter Kelly** size bets as a fraction of the current
+  bankroll and only bet when the model's pick has positive expected value.
+  Full Kelly is disabled.
+- **1u All Games** bets one unit on the model's favorite in every completed
+  game with usable odds for that pick.
+- **1u +EV** bets one unit on the model's favorite only when the pick has
+  strictly positive expected value, using the same game selection as Kelly.
+
+The flat stakes do not change with bankroll size. Both strategies appear in the
+per-game CSV, the cumulative returns chart, and the printed date-range and
+playoff summaries (when applicable).
 
 ### Configuration
 
@@ -341,7 +356,7 @@ Generated files are saved under dated folders in output/season_predictions/{date
 - regularseason_standings_{date}.csv
 - playoff_tree_predictions_{date}.csv
 - {season}_playoff_tree_{date}.png (predicted playoff bracket)
-- prediction_returns_{date_since}_to_{date}.csv and .png (Kelly-criterion betting returns and cumulative bankroll chart)
+- prediction_returns_{date_since}_to_{date}.csv and .png (per-game betting returns and cumulative returns chart for Kelly and flat-stake strategies)
 - shap_{home}_{away}_{date}.png (per-game SHAP explanation charts)
 - season_results_probabilities_{date}_n{n}.csv and {season}_playoff_probability_{date}_n{n}.png (when playoff spot probabilities are requested)
 
@@ -368,7 +383,7 @@ Supporting model outputs are saved by season:
 - predict.py: season prediction and playoff spot simulation functions
 - schedule.py: schedule/results updates
 - odds.py: The Odds API moneyline refresh
-- pred_returns.py: Kelly-criterion returns tracking and bet sizing
+- pred_returns.py: Kelly and flat-stake returns tracking, plus Kelly bet sizing
 - analyze.py: prediction accuracy, live performance metrics, and alerts
 - start_goalie/: starting-goalie candidates and features, XGBoost training and inference, and schedule simulation
 - xgoals/: completed-game play-by-play updates, shot feature engineering, XGBoost xG training, and event/game-level predictions
