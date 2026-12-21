@@ -29,7 +29,7 @@ including per-game SHAP explanations.
   - seed outcomes
   - reaching later rounds
   - winning the Stanley Cup
-- Refreshes upcoming moneylines from The Odds API and tracks simulated Kelly-criterion betting returns against the model's predictions.
+- Refreshes upcoming moneylines from The Odds API and compares simulated Kelly and flat-stake betting returns against the model's predictions.
 - Tracks model versions and live prediction accuracy with MLflow (see [Model Versioning And Monitoring](#model-versioning-and-monitoring)).
 - Provides a terminal UI for:
   - updating schedule and feature data
@@ -264,15 +264,23 @@ After the schedule update, `daily_update.py` calls `update_odds_file()` in
 [odds.py](odds.py) as a separate step. It reads scores from the saved schedule,
 refreshes upcoming NHL moneylines from [The Odds API](https://the-odds-api.com/),
 and writes to `util_data/all_time_schedule_odds.csv`. The saved odds feed the
-Kelly-criterion returns tracking and the per-game bet sizing printed with each
+betting returns report and the per-game Kelly bet sizing printed with each
 prediction run (see [pred_returns.py](pred_returns.py)). Only the free `h2h`
 (moneyline) endpoint is used; no historical odds are pulled.
 
-The returns report compares half and quarter Kelly with two flat-stake strategies:
-**1u All Games** bets one unit on the model's pick in every game with usable
-odds, and **1u +EV** makes the same one-unit bet only when the pick has strictly
-positive expected value (the same eligibility as Kelly). Neither flat stake
-changes with bankroll size.
+### Betting returns
+
+- **Half Kelly** and **Quarter Kelly** size bets as a fraction of the current
+  bankroll and only bet when the model's pick has positive expected value.
+  Full Kelly is disabled.
+- **1u All Games** bets one unit on the model's favorite in every completed
+  game with usable odds for that pick.
+- **1u +EV** bets one unit on the model's favorite only when the pick has
+  strictly positive expected value, using the same game selection as Kelly.
+
+The flat stakes do not change with bankroll size. Both strategies appear in the
+per-game CSV, the cumulative returns chart, and the printed date-range and
+playoff summaries (when applicable).
 
 ### Configuration
 
@@ -348,7 +356,7 @@ Generated files are saved under dated folders in output/season_predictions/{date
 - regularseason_standings_{date}.csv
 - playoff_tree_predictions_{date}.csv
 - {season}_playoff_tree_{date}.png (predicted playoff bracket)
-- prediction_returns_{date_since}_to_{date}.csv and .png (Kelly-criterion betting returns and cumulative bankroll chart)
+- prediction_returns_{date_since}_to_{date}.csv and .png (per-game betting returns and cumulative returns chart for Kelly and flat-stake strategies)
 - shap_{home}_{away}_{date}.png (per-game SHAP explanation charts)
 - season_results_probabilities_{date}_n{n}.csv and {season}_playoff_probability_{date}_n{n}.png (when playoff spot probabilities are requested)
 
@@ -375,7 +383,7 @@ Supporting model outputs are saved by season:
 - predict.py: season prediction and playoff spot simulation functions
 - schedule.py: schedule/results updates
 - odds.py: The Odds API moneyline refresh
-- pred_returns.py: Kelly-criterion returns tracking and bet sizing
+- pred_returns.py: Kelly and flat-stake returns tracking, plus Kelly bet sizing
 - analyze.py: prediction accuracy, live performance metrics, and alerts
 - start_goalie/: starting-goalie candidates and features, XGBoost training and inference, and schedule simulation
 - xgoals/: completed-game play-by-play updates, shot feature engineering, XGBoost xG training, and event/game-level predictions
