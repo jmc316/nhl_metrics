@@ -9,6 +9,7 @@ from nhl_client import get_team_goalies
 from pathlib import Path
 from schedule import load_sched_df, prepare_sched_df_features
 from utils.file_utils import csvLoad
+from xgoals.xgoal import load_xgoal_predictions
 
 
 def predict_starting_goalies_simple(sched_df, player_df, season_type, term_out=True):
@@ -153,6 +154,7 @@ def build_start_goalie_df(sched_df, term_out=True):
         backup_id=sched_df[cons.away_backup_id_col]
     )
     start_goalie_df = pd.concat([home_df, away_df]).sort_values([cons.team_name_col, cons.starttime_est_col]).reset_index(drop=True)
+    start_goalie_df = sgf.add_start_xgoals(start_goalie_df, load_xgoal_predictions())
 
     # get the current rostered goalies for each team
     if term_out: print('Fetching current rostered goalies...')

@@ -47,7 +47,7 @@ def get_sched_data(week, dow, is_historical):
         # initialize columns that are the same as the raw data
         weekly_sched = weekly_sched_raw[['id', cons.season_col, cons.game_type_col, cons.starttime_utc_col, cons.venue_timezone_col]]
 
-        weekly_sched.rename(columns={'id': cons.game_id_col, 'season': cons.season_name_col}, inplace=True)
+        weekly_sched = weekly_sched.rename(columns={'id': cons.game_id_col, 'season': cons.season_name_col})
 
         # only include NHL games (gameType 2 = regular season, 3 = playoffs)
         weekly_sched = weekly_sched.loc[weekly_sched[cons.game_type_col].isin([2, 3])]

@@ -72,7 +72,7 @@ def goalie_features_update(data_df_in=None, verbose=False):
                         away_save_per = f'{filt}_' + cons.save_per_n_col.format(pre='away', n=window)
                         rel_save_per = f'{filt}_' + cons.save_per_n_col.format(pre='rel', n=window)
                     data_df[rel_save_per] = data_df[home_save_per] - data_df[away_save_per]
-                    data_df.drop(columns=[home_save_per, away_save_per], inplace=True)
+                    data_df = data_df.drop(columns=[home_save_per, away_save_per])
 
         # add a feature that tracks goals against average over the last n games for each starting goalie
         # if feature == cons.gaa_n_col:

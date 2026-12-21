@@ -19,10 +19,7 @@ def main():
     pbp_data_df = update_pbp_data()
 
     print('\n--- UPDATING xGOAL DATA AND MODEL ---')
-    if pbp_data_df is None:
-        print('No new play-by-play data; xGoal features, model and predictions are up to date.')
-    else:
-        run_xgoal_pipeline(pbp_data_df)
+    run_xgoal_pipeline(pbp_data_df)
 
     print('\n--- UPDATING START GOALIE FEATURES ---')
     update_start_goalie_features()
@@ -39,8 +36,8 @@ def main():
     print('\n--- TRAINING SKL MODEL ---')
     train_model()
 
-    print('\n--- YESTERDAY\'S GAME PREDICTIONS ---')
-    yesterday_predict()
+    # print('\n--- YESTERDAY\'S GAME PREDICTIONS ---')
+    # yesterday_predict()
 
     print('\n--- TODAY\'S GAME PREDICTIONS ---')
     todate_predict()

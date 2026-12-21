@@ -43,7 +43,7 @@ def main():
             time_parts = pbp_df_indiv['timeRemaining'].str.split(':', expand=True).astype(int)
             pbp_df_indiv['timeRemaining'] = time_parts[0] * 60 + time_parts[1]
             pbp_df_indiv['details'] = pbp_df_indiv['details'].fillna('{}')
-            pbp_df_indiv.drop(columns=['timeInPeriod'], inplace=True)
+            pbp_df_indiv = pbp_df_indiv.drop(columns=['timeInPeriod'])
             pbp_df_indiv.insert(0, 'gameId', pbp_df_indiv.pop('gameId'))
             pbp_df_indiv.insert(0, 'seasonName', pbp_df_indiv.pop('seasonName'))
             # Collect game frames and concatenate once per season rather than growing one large frame per game.

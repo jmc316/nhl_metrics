@@ -37,7 +37,7 @@ def feature_data_update(sched_feat_df, team_feat_df, player_feat_df, goalie_feat
     sched_df = sched_df.merge(goalie_feat_df, how='left', on=merge_cols)
 
     if save_feat_data:
-        sched_df.sort_values(by=[cons.game_id_col, cons.starttime_est_col, cons.home_team_name_col], inplace=True)
+        sched_df = sched_df.sort_values(by=[cons.game_id_col, cons.starttime_est_col, cons.home_team_name_col])
         _save_season_features(sched_df, cons.season_feature_sets_folder, cons.feat_data_filename)
 
     return sched_df
@@ -61,8 +61,8 @@ def clean_feature_df(data_df):
 
     data_df[cons.starttime_est_col] = pd.to_datetime(data_df[cons.starttime_est_col], format='mixed')
 
-    data_df.sort_values(by=[cons.game_id_col, cons.starttime_est_col, cons.home_team_name_col], inplace=True)
-    data_df.reset_index(drop=True, inplace=True)
+    data_df = data_df.sort_values(by=[cons.game_id_col, cons.starttime_est_col, cons.home_team_name_col])
+    data_df = data_df.reset_index(drop=True)
 
     for col in data_df.columns:
         if pd.api.types.is_integer_dtype(data_df[col]):
@@ -141,6 +141,6 @@ def feat_update(data_df=None, term_out=True, save_feat_data=False, verbose=False
 
     if term_out: print('skl feature data updated.\n')
 
-    feature_df.sort_values(by=cons.starttime_est_col, inplace=True)
+    feature_df = feature_df.sort_values(by=cons.starttime_est_col)
 
     return feature_df

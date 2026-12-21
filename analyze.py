@@ -61,9 +61,9 @@ def prediction_analysis(actuals_df, date_since, date_until):
                                    cons.home_team_score_col+cons.act_suf, cons.away_team_score_col+cons.act_suf,
                                    cons.last_period_col+cons.act_suf]]
     
-    comparison_df.rename(columns={cons.game_date_col+cons.pred_suf: cons.game_date_col, cons.home_team_name_col+cons.pred_suf: cons.home_team_name_col,
+    comparison_df = comparison_df.rename(columns={cons.game_date_col+cons.pred_suf: cons.game_date_col, cons.home_team_name_col+cons.pred_suf: cons.home_team_name_col,
                                   cons.away_team_name_col+cons.pred_suf: cons.away_team_name_col, cons.home_team_score_col+cons.act_suf: cons.home_team_score_col,
-                                  cons.away_team_score_col+cons.act_suf: cons.away_team_score_col, cons.last_period_col+cons.act_suf: cons.last_period_col}, inplace=True)
+                                  cons.away_team_score_col+cons.act_suf: cons.away_team_score_col, cons.last_period_col+cons.act_suf: cons.last_period_col})
 
     comparison_df[cons.cor_outcome_col] = np.where(
         ((comparison_df[cons.home_team_score_col] > comparison_df[cons.away_team_score_col]) &

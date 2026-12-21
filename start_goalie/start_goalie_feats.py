@@ -99,6 +99,31 @@ def add_possible_starters(start_goalie_df, team_goalies_dict):
     return start_goalie_df
 
 
+def add_start_xgoals(start_goalie_df, xgoal_predictions):
+    '''
+    Add each candidate starter's goals saved above expected (xG - goals) for the current completed game.
+
+    Only unblocked, non-empty-net shots have an xG prediction. The value is attached only when the goalie
+    on the prediction rows matches the candidate row's goalie.
+    '''
+    shots = xgoal_predictions.dropna(subset=[cons.xgoal_prob_col, 'goalieInNetId']).copy()
+    shots['goalieInNetId'] = shots['goalieInNetId'].astype('int64')
+    shots['start_gsax'] = shots[cons.xgoal_prob_col] - shots[cons.xgoal_label_col]
+    goalie_game = shots.groupby([cons.game_id_col, 'goalieInNetId'], as_index=False)['start_gsax'].sum()
+
+    candidates = start_goalie_df[[cons.game_id_col, 'starter_id']].copy()
+    candidates['starter_id'] = candidates['starter_id'].astype('Int64')
+    merged = candidates.merge(
+        goalie_game,
+        left_on=[cons.game_id_col, 'starter_id'],
+        right_on=[cons.game_id_col, 'goalieInNetId'],
+        how='left',
+        validate='many_to_one',
+    )
+    start_goalie_df['start_gsax'] = merged['start_gsax'].to_numpy()
+    return start_goalie_df
+
+
 def goalie_feats(start_goalie_df):
     '''
     Adds goalie-specific features to the starting goalie DataFrame.
@@ -116,7 +141,7 @@ def goalie_feats(start_goalie_df):
     windows, day_windows, cap = cons.start_goalie_share_windows, cons.start_goalie_day_windows, cons.start_goalie_gap_cap
 
     out = {name: np.full(n, np.nan) for name in [
-        'days_since_last_start', 'games_since_last_start', 'dressed_last_game', 'prev_start_gaa', 'prev_start_save_pct', 'prev_start_pulled',
+        'days_since_last_start', 'games_since_last_start', 'dressed_last_game', 'prev_start_gsax', 'gsax_last_5', 'prev_start_pulled',
         'start_streak', 'shots_last_7d', 'toi_last_7d', 'team_b2b_repeat_rate', 'team_rest_repeat_rate', 'team_repeat_rate_20',
         *[f'start_share_last_{w}_games' for w in windows], *[f'starts_last_{d}_days' for d in day_windows]]}
 
@@ -126,12 +151,8 @@ def goalie_feats(start_goalie_df):
     goalies = s['starter_id'].to_numpy()
     backups = s['backup_id'].to_numpy() if 'backup_id' in s.columns else np.full(n, np.nan)
     toi, sa = s['toi'].to_numpy(dtype=float), s['sa'].to_numpy(dtype=float)
-    ga, saves = s['ga'].to_numpy(dtype=float), s['saves'].to_numpy(dtype=float)
-    valid = ~np.isnan(ga) & ~np.isnan(saves) & ~np.isnan(toi) & ~np.isnan(sa)
-    with np.errstate(divide='ignore', invalid='ignore'):
-        gaa = np.where(valid, ga / (toi / 3600), np.nan)
-        save_pct = np.where(valid, np.where(sa > 0, saves / sa, 1.0), np.nan)
     pulled = np.where(~np.isnan(toi), (toi < 3300).astype(float), np.nan)
+    start_gsax = s['start_gsax'].to_numpy(dtype=float) if 'start_gsax' in s.columns else np.full(n, np.nan)
 
     def last_known(values, k):
         '''Last non-NaN value among the first k entries (NaN when none).'''
@@ -219,8 +240,10 @@ def goalie_feats(start_goalie_df):
             out['shots_last_7d'][rows] = cum_sa[k] - cum_sa[lo7]
             out['toi_last_7d'][rows] = cum_toi[k] - cum_toi[lo7]
 
-            out['prev_start_gaa'][rows] = last_known(gaa[g_starts], k)
-            out['prev_start_save_pct'][rows] = last_known(save_pct[g_starts], k)
+            out['prev_start_gsax'][rows] = last_known(start_gsax[g_starts], k)
+            cum_gsax = np.concatenate([[0.0], np.nan_to_num(start_gsax[g_starts]).cumsum()])
+            lo5 = np.maximum(k - 5, 0)
+            out['gsax_last_5'][rows] = (cum_gsax[k] - cum_gsax[lo5]) / np.maximum(np.minimum(k, 5), 1)
             out['prev_start_pulled'][rows] = np.nan_to_num(last_known(pulled[g_starts], k), nan=0.0)
 
     result = pd.DataFrame(out, index=s.index)

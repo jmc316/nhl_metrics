@@ -77,7 +77,7 @@ def update_xgoal_features(pbp_data_df=None):
     drop_cols = ['attack_dir', 'prev_attack_x', 'prev_attack_y', 'prev_zone_rel', 'prev_owner_team',     'prev_type', 'poss_team',
                  'periodDescriptor', 'homeTeamDefendingSide', 'typeCode', 'pptReplayUrl', 'homeTeamName', 'awayTeamName',
                  'eventOwnerTeamId', 'zoneCode', 'periodType', 'xCoord', 'yCoord']
-    shot_data_df.drop(columns=drop_cols, inplace=True, errors='ignore')
+    shot_data_df = shot_data_df.drop(columns=drop_cols, errors='ignore')
 
     return shot_data_df
 
@@ -142,7 +142,7 @@ def add_score_state(ev):
 
     is_home = (ev['shotTeamId'] == ev['homeTeamId']).fillna(False).to_numpy(dtype=bool)
     ev['score_diff'] = np.where(is_home, prior_home - prior_away, prior_away - prior_home).astype(int)
-    ev.drop(columns=['home_score', 'away_score'], inplace=True)
+    ev = ev.drop(columns=['home_score', 'away_score'])
 
     return ev
 
@@ -219,7 +219,7 @@ def add_situation_features(data_df):
     # add extra flag for if there is an empty net
     data_df['is_empty_net'] = empty_net.astype(int)
 
-    data_df.drop(columns=['situationCode', 'typeDescKey', 'details'], inplace=True)
+    data_df = data_df.drop(columns=['situationCode', 'typeDescKey', 'details'])
 
     return data_df
 
@@ -344,7 +344,7 @@ def add_player_hand(shot_data_df):
 
     # merge the handedness information into the shot data
     shot_data_df = shot_data_df.merge(player_hand_df[['playerId', 'shootsCatches']], how='left', left_on='shootingPlayerId', right_on='playerId')
-    shot_data_df.drop(columns=['playerId'], inplace=True)
+    shot_data_df = shot_data_df.drop(columns=['playerId'])
 
     # 1 when the shot comes from the same side of the ice as the shooter's stick hand (left shooter from the left side)
     hand_side = shot_data_df['shootsCatches'].map({'L': 'left', 'R': 'right'})

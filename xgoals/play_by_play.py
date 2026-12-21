@@ -67,7 +67,7 @@ def update_pbp_data():
         time_parts = pbp_df_indiv['timeRemaining'].str.split(':', expand=True).astype(int)
         pbp_df_indiv['timeRemaining'] = time_parts[0] * 60 + time_parts[1]
         pbp_df_indiv['details'] = pbp_df_indiv['details'].fillna('{}')
-        pbp_df_indiv.drop(columns=['timeInPeriod'], inplace=True)
+        pbp_df_indiv = pbp_df_indiv.drop(columns=['timeInPeriod'])
         pbp_df_indiv.insert(0, 'gameId', pbp_df_indiv.pop('gameId'))
         pbp_df_indiv.insert(0, 'seasonName', pbp_df_indiv.pop('seasonName'))
         pbp_df_indiv.insert(0, 'gameId', pbp_df_indiv.pop('gameId'))
@@ -80,8 +80,8 @@ def update_pbp_data():
     seasons_to_update = list(missing_seasons)
 
     # save the updated play-by-play data
-    pbp_df.sort_values(by=[cons.game_id_col, 'sortOrder'], inplace=True)
-    pbp_df.reset_index(drop=True, inplace=True)
+    pbp_df = pbp_df.sort_values(by=[cons.game_id_col, 'sortOrder'])
+    pbp_df = pbp_df.reset_index(drop=True)
     for seasonname in seasons_to_update:
         print(f'\nSaving updated play-by-play data for {seasonname[:4]}-{seasonname[4:]} season to CSV file...')
         csvSave(pbp_df.loc[pbp_df[cons.season_name_col] == seasonname], cons.pbp_data_folder, cons.pbp_data_filename.format(season=seasonname))

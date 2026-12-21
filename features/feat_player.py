@@ -53,7 +53,7 @@ def player_features_update(data_df_in=None, verbose=False, player_value_formula=
             data_df = lineup_strength(data_df, player_df)
             # data_df[cons.lineup_strength_per60_col.format(pre='rel')] = data_df[cons.lineup_strength_per60_col.format(pre='home')] - data_df[cons.lineup_strength_per60_col.format(pre='away')]
             data_df[cons.lineup_strength_col.format(pre='rel')] = data_df[cons.lineup_strength_col.format(pre='home')] - data_df[cons.lineup_strength_col.format(pre='away')]
-            data_df.drop([cons.lineup_strength_col.format(pre='home'), cons.lineup_strength_col.format(pre='away')], axis=1, inplace=True)
+            data_df = data_df.drop([cons.lineup_strength_col.format(pre='home'), cons.lineup_strength_col.format(pre='away')], axis=1)
 
     if data_df_in.empty:
         print(f'Writing player features...')
@@ -64,13 +64,14 @@ def player_features_update(data_df_in=None, verbose=False, player_value_formula=
     return data_df, player_features
 
 
-def lineup_strength(data_df, player_df):
+def lineup_strength(data_df, player_df, decay=0.7):
     '''
     Add each matchup's home/away lineup strength as the sum of each player's as-of value.
 
     Parameters:
     data_df (pd.DataFrame): Input data frame containing game data.
     player_df (pd.DataFrame): Data frame containing per-game player stats.
+    decay (float): Geometric weight base per season of age; the most recent prior season has weight 1.
 
     Returns:
     pd.DataFrame: Updated data frame with home/away lineup strength columns added.
@@ -111,7 +112,7 @@ def lineup_strength(data_df, player_df):
             asof_cache[cache_key] = (pl_ut.DEFAULT_VALUE_PER60, pl_ut.DEFAULT_VALUE)
             return asof_cache[cache_key]
 
-        weights = [0.7 ** i for i in range(len(prior_value_per60))]
+        weights = [decay ** (len(prior_values) - 1 - i) for i in range(len(prior_values))]
         value_per60 = np.average(prior_value_per60, weights=weights)
         value = np.average(prior_values, weights=weights)
         asof_cache[cache_key] = (value_per60, value)

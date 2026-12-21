@@ -162,7 +162,7 @@ def daily_probability(today_dt, date_since, season, display_graphic=True):
     odds_data[f'{cons.winnings_col}_hlf'] = odds_data[kelly_hlf_col] * odds_data[bankroll_hlf_col] * odds_data[cons.stake_multiplier_col]
     odds_data[f'{cons.winnings_col}_qtr'] = odds_data[kelly_qtr_col] * odds_data[bankroll_qtr_col] * odds_data[cons.stake_multiplier_col]
 
-    odds_data.drop(columns=[cons.stake_multiplier_col, cons.home_implied_prob_col, cons.away_implied_prob_col, cons.home_net_odds_col, cons.away_net_odds_col], inplace=True)
+    odds_data = odds_data.drop(columns=[cons.stake_multiplier_col, cons.home_implied_prob_col, cons.away_implied_prob_col, cons.home_net_odds_col, cons.away_net_odds_col])
 
     # save the prediction return data to the prediction folder
     csvSave(odds_data, cons.season_pred_folder.format(date=today_dt), cons.pred_ret_filename.format(date_since=date_since, today_dt=today_dt))

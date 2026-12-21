@@ -53,14 +53,13 @@ def preprocess_feature_data(data_df_in):
     
     num_feats_window = []
     num_feats_window.append(cons.days_rest_col.format(pre='rel'))
-    num_feats_window.append(cons.games_played_n_days_col.format(pre='rel', n=7))
-    num_feats_window.append(cons.pk_per_n_col.format(pre='rel', n=5))
-    num_feats_window.append(cons.pk_per_n_col.format(pre='rel', n=20))
-    num_feats_window.append(cons.corsi_per_n_col.format(pre='rel', n=5))
-    num_feats_window.append(cons.xgoal_per_n_col.format(pre='rel', n=5))
-    num_feats_window.append(cons.xgoal_per_n_col.format(pre='rel', n=20))
-    num_feats_window.append('ev_'+cons.save_per_n_col.format(pre='rel', n=3))
-    num_feats_window.append('pp_'+cons.save_per_n_col.format(pre='rel', n=3))
+    num_feats_window.append(cons.games_played_n_days_col.format(pre='rel', n=3))
+    num_feats_window.append(cons.pk_per_n_col.format(pre='rel', n=15))
+    num_feats_window.append(cons.corsi_per_n_col.format(pre='rel', n=3))
+    num_feats_window.append(cons.xgoal_per_n_col.format(pre='rel', n=15))
+    num_feats_window.append(cons.xgoal_per_n_col.format(pre='rel', n=30))
+    num_feats_window.append('ev_'+cons.save_per_n_col.format(pre='rel', n=1))
+    num_feats_window.append('pp_'+cons.save_per_n_col.format(pre='rel', n=15))
     num_feats = num_feats_nonwindow + num_feats_window
 
     # boolean categorical features, keep as is for the model
