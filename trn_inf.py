@@ -168,6 +168,10 @@ def mlflow_inf_metric_log(playoff_df, model):
     mlflow.log_metric("pct_pred_home_win", data_df_fut[cons.home_team_win_col].sum()/len(data_df_fut))
     mlflow.log_metric("n_games_pred", len(data_df_fut))
 
+    # no model is returned when the prediction date falls in the playoffs, so there are no model features to profile
+    if model is None:
+        return
+
     # add the mean and std values of the features used for prediction to a dict
     feat_metrics_dict = {}
     for feature in model.feature_names_in_:
