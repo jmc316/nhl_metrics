@@ -10,7 +10,8 @@ from features import features
 from start_goalie import start_goalie
 
 
-def test_current_rostered_goalies_are_cached_per_season(monkeypatch):
+def test_current_rostered_goalies_are_cached_per_season(monkeypatch, tmp_path):
+    monkeypatch.setattr(cons, 'util_data_folder', str(tmp_path))
     teams = Mock()
     teams.teams.return_value = [{'abbr': 'TST', 'name': 'Test Team'}]
     teams.team_roster.return_value = {
@@ -26,6 +27,11 @@ def test_current_rostered_goalies_are_cached_per_season(monkeypatch):
     assert first == {'Test Team': [10, 11]}
     teams.teams.assert_called_once_with()
     teams.team_roster.assert_called_once_with(team_abbr='TST', season='20252026')
+
+    # a fresh process (empty in-memory cache) reuses the same-day file instead of calling the API again
+    start_goalie.get_current_rostered_goalies.cache_clear()
+    assert start_goalie.get_current_rostered_goalies('20252026') == first
+    teams.teams.assert_called_once_with()
 
 
 @pytest.mark.parametrize('game_type', [2, 3])

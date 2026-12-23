@@ -296,31 +296,43 @@ def get_goalie_data(gameId):
         cons.starttime_est_col: pd.to_datetime(boxscore_data['startTimeUTC']).tz_convert(cons.est_tz).tz_localize(None),
     }
 
-    # build a single wide row per game with home_/away_ prefixed goalie stats, keeping only the starter for each team
+    # Build a single wide row per game with home_/away_ prefixed goalie stats.
+    # Starter fields must come from the goalie marked starter=True, while backup fields
+    # must come only from a non-starter. Do not let array order overwrite starter stats.
     for team, goalies in (('home', boxscore_data['playerByGameStats']['homeTeam']['goalies']),
                           ('away', boxscore_data['playerByGameStats']['awayTeam']['goalies'])):
-        for goalie in goalies:
-            if (goalie['toi'] == '00:00') or (not goalie['starter']):
-                game_row[f'{team}_backup_name'] = goalie['name']['default'] if not goalie['starter'] else None
-                game_row[f'{team}_backup_id'] = goalie['playerId'] if not goalie['starter'] else None
+        starters = [goalie for goalie in goalies if goalie['starter']]
+        backups = [goalie for goalie in goalies if not goalie['starter']]
 
-            game_row[f'{team}_goalie_name'] = goalie['name']['default']
-            game_row[f'{team}_goalie_id'] = goalie['playerId']
-            game_row[f'{team}_starter'] = goalie['starter']
-            game_row[f'{team}_toi_secs'] = int(goalie['toi'].split(':')[0])*60+int(goalie['toi'].split(':')[1])
-            game_row[f'{team}_ev_shots_against'] = int(goalie['evenStrengthShotsAgainst'].split('/')[1])
-            game_row[f'{team}_ev_saves'] = int(goalie['evenStrengthShotsAgainst'].split('/')[0])
-            game_row[f'{team}_ev_goals_against'] = int(goalie['evenStrengthGoalsAgainst'])
-            game_row[f'{team}_sh_shots_against'] = int(goalie['shorthandedShotsAgainst'].split('/')[1])
-            game_row[f'{team}_sh_saves'] = int(goalie['shorthandedShotsAgainst'].split('/')[0])
-            game_row[f'{team}_sh_goals_against'] = int(goalie['shorthandedGoalsAgainst'])
-            game_row[f'{team}_pp_shots_against'] = int(goalie['powerPlayShotsAgainst'].split('/')[1])
-            game_row[f'{team}_pp_saves'] = int(goalie['powerPlayShotsAgainst'].split('/')[0])
-            game_row[f'{team}_pp_goals_against'] = int(goalie['powerPlayGoalsAgainst'])
-            game_row[f'{team}_tot_shots_against'] = goalie['shotsAgainst']
-            game_row[f'{team}_tot_saves'] = goalie['saves']
-            game_row[f'{team}_tot_goals_against'] = goalie['goalsAgainst']
-            game_row[f'{team}_decision'] = goalie['decision'] if 'decision' in goalie else None
+        if backups:
+            backup = backups[0]
+            game_row[f'{team}_backup_name'] = backup['name']['default']
+            game_row[f'{team}_backup_id'] = backup['playerId']
+        else:
+            game_row[f'{team}_backup_name'] = None
+            game_row[f'{team}_backup_id'] = None
+
+        if not starters:
+            continue
+
+        goalie = starters[0]
+        game_row[f'{team}_goalie_name'] = goalie['name']['default']
+        game_row[f'{team}_goalie_id'] = goalie['playerId']
+        game_row[f'{team}_starter'] = goalie['starter']
+        game_row[f'{team}_toi_secs'] = int(goalie['toi'].split(':')[0])*60+int(goalie['toi'].split(':')[1])
+        game_row[f'{team}_ev_shots_against'] = int(goalie['evenStrengthShotsAgainst'].split('/')[1])
+        game_row[f'{team}_ev_saves'] = int(goalie['evenStrengthShotsAgainst'].split('/')[0])
+        game_row[f'{team}_ev_goals_against'] = int(goalie['evenStrengthGoalsAgainst'])
+        game_row[f'{team}_sh_shots_against'] = int(goalie['shorthandedShotsAgainst'].split('/')[1])
+        game_row[f'{team}_sh_saves'] = int(goalie['shorthandedShotsAgainst'].split('/')[0])
+        game_row[f'{team}_sh_goals_against'] = int(goalie['shorthandedGoalsAgainst'])
+        game_row[f'{team}_pp_shots_against'] = int(goalie['powerPlayShotsAgainst'].split('/')[1])
+        game_row[f'{team}_pp_saves'] = int(goalie['powerPlayShotsAgainst'].split('/')[0])
+        game_row[f'{team}_pp_goals_against'] = int(goalie['powerPlayGoalsAgainst'])
+        game_row[f'{team}_tot_shots_against'] = goalie['shotsAgainst']
+        game_row[f'{team}_tot_saves'] = goalie['saves']
+        game_row[f'{team}_tot_goals_against'] = goalie['goalsAgainst']
+        game_row[f'{team}_decision'] = goalie['decision'] if 'decision' in goalie else None
 
     return pd.DataFrame([game_row])
 

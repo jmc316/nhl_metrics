@@ -252,48 +252,40 @@ def playoff_tree_predictions(regular_season_df, season_results_df, today_dt, ter
         playoff_df = predict_starting_goalies(playoff_df, simulate=False, save_predictions=False, term_out=term_out)
         playoff_df = ft.feat_update(playoff_df, save_feat_data=False, verbose=False, term_out=term_out)
 
-        # predict games for this playoff round one day at a time
+        # predict every unplayed game in this round in a single model pass; the model features
+        # are fixed for the round (series score is not a model feature)
+        if term_out: print('\tPredicting all games for the round...')
+
+        # dates with games still to be predicted in this round
         playoff_season = playoff_df[cons.season_name_col].max()
         game_dates = playoff_df.loc[(playoff_df[cons.season_name_col] == playoff_season) &
                         (playoff_df[cons.game_type_col] == 3) &
                         (playoff_df[cons.home_team_win_col].isna()), cons.starttime_est_col].dt.date.drop_duplicates().sort_values()
 
+        # if this is the first loop of playoff predictions and no previous regular season
+        # predictions were made, train the model based on the data available to this point
+        if first_loop and model_train:
+            model_train = False
+            processed_playoff_df, feature_list = sklu.preprocess_feature_data(playoff_df)
+            model = sklu.model_train(processed_playoff_df, feature_list, save_model=False)
+            pred_playoff_df, _ = sklu.model_inference(processed_playoff_df, feature_list, today_dt, model=model, rnd_prob=rnd_prob)
+        else:
+            processed_playoff_df, feature_list = sklu.preprocess_feature_data(playoff_df)
+            pred_playoff_df, _ = sklu.model_inference(processed_playoff_df, feature_list, today_dt, rnd_prob=rnd_prob)
+
+        playoff_df.update(pred_playoff_df[[cons.home_team_win_col, cons.home_win_prob_col, cons.away_win_prob_col]])
+
+        # series scores depend only on earlier games in the series, so compute them once from the predictions
+        playoff_df = ft_sched.playoff_series_score(playoff_df, False)
+
+        # walk through the dates in order to resolve series and drop games after a series ends
         for game_dt in game_dates:
-            
+
             # if there were scheduled games on this date that no longer exist, skip to the next date
             if playoff_df.loc[playoff_df[cons.starttime_est_col].dt.date == game_dt].empty:
                 continue
 
-            playoff_df = ft_sched.playoff_series_score(playoff_df, False)
             playoff_df_filt = playoff_df.loc[playoff_df[cons.starttime_est_col].dt.date <= game_dt]
-
-            # predict games on selected date
-            if term_out: print(f'\tPredicting games for {game_dt.strftime("%Y-%m-%d")}...')
-
-            # if this is the first loop of playoff predictions and no previous regular season
-            # predictions were made, train the model based on the data available to this point
-            if first_loop and model_train:
-                model_train = False
-
-                # train a model on the past data state
-                processed_playoff_df, feature_list = sklu.preprocess_feature_data(playoff_df)
-                model = sklu.model_train(processed_playoff_df, feature_list, save_model=False)
-                processed_playoff_df_filt = processed_playoff_df.loc[processed_playoff_df[cons.starttime_est_col].dt.date <= game_dt]
-
-                # make predictions for the game_dt
-                pred_playoff_df_filt, _ = sklu.model_inference(processed_playoff_df_filt, feature_list, today_dt, model=model, rnd_prob=rnd_prob)
-
-            # don't need to train the model, just preprocess data to predict
-            else:
-                processed_playoff_df_filt, feature_list = sklu.preprocess_feature_data(playoff_df_filt)
-
-                # make predictions for the game_dt
-                pred_playoff_df_filt, _ = sklu.model_inference(processed_playoff_df_filt, feature_list, today_dt, rnd_prob=rnd_prob)
-
-            playoff_df_filt.update(pred_playoff_df_filt[[cons.home_team_win_col, cons.home_win_prob_col, cons.away_win_prob_col]])
-
-            # add the predictions back to the main dataframe
-            playoff_df = pd.concat([playoff_df_filt, playoff_df.loc[playoff_df[cons.starttime_est_col].dt.date > game_dt]], ignore_index=True)
 
             # if this is the first playoff prediction loop and the regular season is complete
             if first_loop and (dt.strptime(today_dt, "%Y-%m-%d").date() > regular_season_df[cons.starttime_est_col].max().date()):
@@ -306,9 +298,11 @@ def playoff_tree_predictions(regular_season_df, season_results_df, today_dt, ter
                     else:
                         print(f"\t\t\t{away_team} {(row[cons.away_win_prob_col]*100):.2f} at {home_team.lower()} {(row[cons.home_win_prob_col]*100):.2f}{ot_str}")
                 first_loop = False
-            
+
             # check to see if any of the series are over based on the current series scores
             playoff_df, round_matchups = series_final_check(playoff_df, playoff_df_filt, round_matchups, game_dt)
+
+        first_loop = False
 
         # update the matchups object with this round's matchups
         all_matchups.update({pl_round: round_matchups})

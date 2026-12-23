@@ -30,7 +30,8 @@ def sched_update():
     sched_last_act_dttm = max(sched_df_saved.loc[sched_df_saved[cons.last_period_col].notna(), cons.starttime_utc_col]).astimezone(ZoneInfo(cons.est_tz)) + pd.Timedelta(days=1)
     sched_last_act_dt = sched_last_act_dttm.date()
 
-    # remove all data from the schedule dataframe with null results
+    # keep saved future games so games beyond the API refresh window are not dropped
+    sched_df_saved_future = sched_df_saved.loc[sched_df_saved[cons.starttime_utc_col].dt.tz_convert(cons.est_tz) > sched_last_act_dttm]
     sched_df_act = sched_df_saved.loc[sched_df_saved[cons.starttime_utc_col].dt.tz_convert(cons.est_tz) <= sched_last_act_dttm]
     del sched_df_saved
 
@@ -110,8 +111,13 @@ def sched_update():
     # get the last Sunday before the real_last_sched_dt
     last_sunday = real_last_act_dt - pd.Timedelta(days=real_last_act_dt.weekday() + 1)
 
-    # loop through each week of the season and fetch the schedule data for that week, then concatenate it to the season schedule dataframe
-    for week in pd.date_range(start=last_sunday, end=real_last_sched_dt, freq='W'):
+    future_refresh_end_dt = min(
+        real_last_sched_dt,
+        today_dt + pd.Timedelta(weeks=cons.schedule_future_update_weeks),
+    )
+
+    # Only refresh near-term games; the saved schedule retains games farther out.
+    for week in pd.date_range(start=last_sunday, end=future_refresh_end_dt, freq='W'):
 
         # if the week is in the offseason, skip to the next week
         cur_year_offseason_begin_dt = pd.to_datetime(f'{week.year}-{cons.season_enddt}', format=cons.date_format_yyyy_mm_dd) + pd.Timedelta(days=1)
@@ -123,7 +129,20 @@ def sched_update():
         for dow in range(0, 7):
             sched_df_future = pd.concat([sched_df_future, nhlc.get_sched_data(week, dow, False)], ignore_index=True)
 
-    sched_df_future = clean_schedule_df(sched_df_future)
+    if sched_df_future.empty:
+        sched_df_future_refresh = sched_df_future
+        saved_future_dates = sched_df_saved_future[cons.starttime_utc_col].dt.tz_convert(cons.est_tz).dt.date
+        sched_df_future = sched_df_saved_future.loc[saved_future_dates > future_refresh_end_dt]
+    else:
+        sched_df_future = clean_schedule_df(sched_df_future)
+        future_refresh_dates = sched_df_future[cons.starttime_utc_col].dt.tz_convert(cons.est_tz).dt.date
+        sched_df_future_refresh = sched_df_future.loc[future_refresh_dates <= future_refresh_end_dt].copy()
+
+        saved_future_dates = sched_df_saved_future[cons.starttime_utc_col].dt.tz_convert(cons.est_tz).dt.date
+        sched_df_future = pd.concat([
+            sched_df_future_refresh,
+            sched_df_saved_future.loc[saved_future_dates > future_refresh_end_dt],
+        ], ignore_index=True)
 
     # get rid of any future games that are already covered in the missing schedule dataframe
     if not sched_df_missing.empty:
@@ -149,8 +168,8 @@ def sched_update():
     seasons_to_update = []
     if not sched_df_missing.empty:
         seasons_to_update.extend(list(sched_df_missing[cons.season_name_col].unique()))
-    if not sched_df_future.empty:
-        seasons_to_update.extend(list(sched_df_future[cons.season_name_col].unique()))
+    if not sched_df_future_refresh.empty:
+        seasons_to_update.extend(list(sched_df_future_refresh[cons.season_name_col].unique()))
     seasons_to_update = list(set(seasons_to_update))  # remove duplicates
 
     sched_df = sched_df.sort_values(by=[cons.game_id_col, cons.starttime_utc_col, cons.home_team_name_col])

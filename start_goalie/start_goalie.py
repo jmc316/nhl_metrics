@@ -1,3 +1,4 @@
+import json
 import numpy as np
 import pandas as pd
 import constants as cons
@@ -6,6 +7,7 @@ import start_goalie.start_goalie_feats as sgf
 import start_goalie.start_goalie_sim as sgs
 import start_goalie.start_goalie_xgb as sgx
 from functools import lru_cache
+from datetime import datetime as dt
 from nhl_client import get_team_goalies
 from pathlib import Path
 from schedule import load_sched_df, prepare_sched_df_features
@@ -15,7 +17,11 @@ from xgoals.xgoal import load_xgoal_predictions
 
 @lru_cache(maxsize=None)
 def get_current_rostered_goalies(season):
-    '''Fetch the current rostered goalie ids once per season.'''
+    '''Fetch the current rostered goalie ids once per season, reusing a same-day file cache across runs.'''
+    cache_path = Path(cons.util_data_folder) / f'rostered_goalies_{season}_{dt.now().strftime(cons.date_format_yyyy_mm_dd)}.json'
+    if cache_path.exists():
+        return json.loads(cache_path.read_text())
+
     team_goalies = {}
     for team in nhlc.nhl_client.teams.teams():
         goalies = nhlc.nhl_client.teams.team_roster(
@@ -23,6 +29,9 @@ def get_current_rostered_goalies(season):
             season=season,
         )['goalies']
         team_goalies[team['name']] = [goalie['id'] for goalie in goalies]
+
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps(team_goalies))
     return team_goalies
 
 
