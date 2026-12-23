@@ -26,8 +26,20 @@ matplotlib.use('Agg')
 # harmless warning from RandomForestClassifier(n_jobs=-1) fit/predict parallelism;
 # set via env var (not just warnings.filterwarnings) so it also applies inside spawned joblib worker processes
 os.environ.setdefault('PYTHONWARNINGS', 'ignore::UserWarning:sklearn.utils.parallel')
-warnings.filterwarnings('ignore', category=UserWarning, module=r'sklearn\.utils\.parallel')
-warnings.filterwarnings('ignore', message='.*sklearn.utils.parallel.delayed.*')
+
+
+def silence_parallel_warning():
+    '''
+    (Re)install the sklearn parallel/delayed warning filters. Called at module import and again at the
+    start of each fit/predict entry point, because warnings.catch_warnings() (used by this repo and by
+    mlflow/shap) restores a saved filter list on exit and is not thread-safe, which can silently drop
+    the filters partway through a long multi-date run.
+    '''
+    warnings.filterwarnings('ignore', category=UserWarning, module=r'sklearn\.utils\.parallel')
+    warnings.filterwarnings('ignore', message='.*sklearn.utils.parallel.delayed.*')
+
+
+silence_parallel_warning()
 
 # local DB; the MLFlow Model Registry needs a DB backend
 mlflow.set_tracking_uri("sqlite:///mlflow.db")   
@@ -100,6 +112,8 @@ def model_train(data_df, feature_list, save_model=True):
     Returns:
     model: The final trained model on all completed games.
     '''
+
+    silence_parallel_warning()
 
     act_thrudate = str(data_df.loc[data_df[cons.last_period_col].notna(), cons.starttime_est_col].dt.date.max()).replace('-', '')
 
@@ -337,6 +351,8 @@ def model_inference(data_df, feature_list, today_dt, rnd_prob=False, model=None)
     pd.DataFrame: Updated data frame with predicted outcomes and win probabilities.
     '''
 
+    silence_parallel_warning()
+
     # if the model is not passed in, load it from the pkl file
     if not model:
         # model = pklLoad(cons.model_files_folder, cons.sklearn_model_filename)
@@ -410,6 +426,8 @@ def init_model(random_state_in=None):
     - max_samples:  If bootstrap is True, the number of samples to draw from X to train each base estimator (default is None, which means draw X.shape[0] samples)
     - monotonic_cst:  Monotonic constraints (default is None)
     '''
+
+    silence_parallel_warning()
 
     rf = RandomForestClassifier(
         n_estimators=300,
