@@ -5,11 +5,25 @@ import nhl_client as nhlc
 import start_goalie.start_goalie_feats as sgf
 import start_goalie.start_goalie_sim as sgs
 import start_goalie.start_goalie_xgb as sgx
+from functools import lru_cache
 from nhl_client import get_team_goalies
 from pathlib import Path
 from schedule import load_sched_df, prepare_sched_df_features
 from utils.file_utils import csvLoad
 from xgoals.xgoal import load_xgoal_predictions
+
+
+@lru_cache(maxsize=None)
+def get_current_rostered_goalies(season):
+    '''Fetch the current rostered goalie ids once per season.'''
+    team_goalies = {}
+    for team in nhlc.nhl_client.teams.teams():
+        goalies = nhlc.nhl_client.teams.team_roster(
+            team_abbr=team['abbr'],
+            season=season,
+        )['goalies']
+        team_goalies[team['name']] = [goalie['id'] for goalie in goalies]
+    return team_goalies
 
 
 def predict_starting_goalies_simple(sched_df, player_df, season_type, term_out=True):
@@ -158,10 +172,7 @@ def build_start_goalie_df(sched_df, term_out=True):
 
     # get the current rostered goalies for each team
     if term_out: print('Fetching current rostered goalies...')
-    team_goalies_dict = {}
-    for team in nhlc.nhl_client.teams.teams():
-        goalies = nhlc.nhl_client.teams.team_roster(team_abbr=team['abbr'], season=cons.cur_season_name)['goalies']
-        team_goalies_dict[team['name']] = [goalie['id'] for goalie in goalies]
+    team_goalies_dict = get_current_rostered_goalies(cons.cur_season_name)
 
     start_goalie_df = sgf.add_possible_starters(start_goalie_df, team_goalies_dict)
 

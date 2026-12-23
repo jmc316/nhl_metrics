@@ -10,6 +10,24 @@ from features import features
 from start_goalie import start_goalie
 
 
+def test_current_rostered_goalies_are_cached_per_season(monkeypatch):
+    teams = Mock()
+    teams.teams.return_value = [{'abbr': 'TST', 'name': 'Test Team'}]
+    teams.team_roster.return_value = {
+        'goalies': [{'id': 10}, {'id': 11}],
+    }
+    monkeypatch.setattr(start_goalie.nhlc.nhl_client, 'teams', teams)
+    start_goalie.get_current_rostered_goalies.cache_clear()
+
+    first = start_goalie.get_current_rostered_goalies('20252026')
+    second = start_goalie.get_current_rostered_goalies('20252026')
+
+    assert first is second
+    assert first == {'Test Team': [10, 11]}
+    teams.teams.assert_called_once_with()
+    teams.team_roster.assert_called_once_with(team_abbr='TST', season='20252026')
+
+
 @pytest.mark.parametrize('game_type', [2, 3])
 def test_daily_update_uses_saved_goalie_features_and_predictions(monkeypatch, tmp_path, game_type):
     schedule = pd.DataFrame({
