@@ -120,6 +120,7 @@ def test_daily_update_uses_saved_goalie_features_and_predictions(monkeypatch, tm
                  'todate_predict'):
         monkeypatch.setattr(daily_update, name, Mock())
     monkeypatch.setattr(daily_update, 'update_xgoal_feature_sets', Mock(return_value=pd.DataFrame()))
+    monkeypatch.setattr(daily_update, 'load_xgoal_features', Mock(return_value=pd.DataFrame()))
 
     daily_update.main()
 
