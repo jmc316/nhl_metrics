@@ -3,11 +3,9 @@ import ast
 import pandas as pd
 from functools import lru_cache
 import constants as cons
-from nhlpy import NHLClient
+from api import nhl as nhl_api
 from schedule import load_sched_df
 from utils.file_utils import csvLoad, csvSave
-
-nhl_client = NHLClient()
 
 
 @lru_cache(maxsize=4096)
@@ -52,7 +50,7 @@ def update_pbp_data():
         
         # retrieve the play-by-play data for the game
         try:
-            pbp_response = nhl_client.game_center.play_by_play(game_id=gameId)
+            pbp_response = nhl_api.fetch_play_by_play(gameId)
         except Exception as e:
             print(f'Failed to process game {gameId}: {e}')
             raise e

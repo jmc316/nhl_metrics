@@ -1,9 +1,7 @@
 import pandas as pd
 import constants as cons
-from nhlpy import NHLClient
+from api import nhl as nhl_api
 from utils.file_utils import csvLoad, csvSave
-
-nhl_client = NHLClient()
 
 
 def update_player_cache(xgoal_feats_df=None):
@@ -44,7 +42,7 @@ def update_player_cache(xgoal_feats_df=None):
         for index, player_id in enumerate(sorted_new_players, start=1):
             print(f"\tUpdating {player_id} [{index}/{len(sorted_new_players)}]")
 
-            player_info = nhl_client.players.player_bio(player_id=player_id)
+            player_info = nhl_api.fetch_player_bio(player_id)
 
             player_hand = player_info.get('vitals', {}).get('shootsCatches', None)
             player_fname = player_info.get('bio', {}).get('firstName', {}).get('default', None)
@@ -60,6 +58,30 @@ def update_player_cache(xgoal_feats_df=None):
         # update the cache file
         player_df = pd.concat([player_df, *new_player_frames], ignore_index=True)
         csvSave(player_df, cons.util_data_folder, 'player_handedness.csv')
+
+
+def update_player_cache_from_pbp(pbp_data_df):
+    '''Refresh player handedness data for player IDs found in saved play-by-play data.'''
+    if pbp_data_df is None or pbp_data_df.empty:
+        return
+
+    player_ids = []
+    for details in pbp_data_df.get('details', pd.Series(dtype=object)):
+        if not isinstance(details, dict):
+            continue
+        for key in ('shootingPlayerId', 'scoringPlayerId', 'goalieInNetId'):
+            player_id = details.get(key)
+            if player_id is not None:
+                player_ids.append(player_id)
+
+    if not player_ids:
+        return
+
+    player_events = pd.DataFrame({
+        'shootingPlayerId': pd.Series(player_ids, dtype='Int64'),
+        'goalieInNetId': pd.Series(pd.NA, index=range(len(player_ids)), dtype='Int64'),
+    })
+    update_player_cache(player_events)
 
 
 def load_player_cache():

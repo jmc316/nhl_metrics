@@ -1,11 +1,12 @@
 import re
 import math
-import requests
 import unicodedata
 
 import pandas as pd
 import constants as cons
 
+from api.odds import fetch_odds
+from api import odds as odds_api
 from schedule import load_sched_df
 
 ODDS_COLUMNS = [
@@ -65,47 +66,8 @@ def _match_key(home, away, start):
     return (_team_key(home), _team_key(away), start.tz_convert(cons.est_tz).date())
 
 
-def fetch_odds(api_key, bookmaker):
-    '''
-    Fetches odds data from the Odds API for a given bookmaker.
-
-    Parameters:
-    api_key (str): The API key for the Odds API.
-    bookmaker (str): The bookmaker to fetch odds for.
-
-    Returns:
-    list: A list of events with odds data.
-    '''
-
-    try:
-        response = requests.get(
-            cons.odds_url,
-            params={
-                'apiKey': api_key,
-                'bookmakers': bookmaker,
-                'markets': 'h2h',
-                'oddsFormat': 'american',
-                'dateFormat': 'iso',
-            },
-            timeout=20,
-            allow_redirects=False,
-        )
-    except requests.RequestException:
-        # Requests exceptions can contain the URL, including the API key.
-        raise RuntimeError('Odds API request failed; check your connection and retry.') from None
-    if response.status_code != 200:
-        raise RuntimeError(
-            f'Odds API returned HTTP {response.status_code}; '
-            'check your key, bookmaker access and remaining free credits.'
-        )
-    try:
-        events = response.json()
-    except requests.exceptions.JSONDecodeError:
-        raise ValueError('Odds API returned invalid JSON.') from None
-    if not isinstance(events, list):
-        raise ValueError('Odds API returned an unexpected response; expected a list of events.')
-    print(f"Odds API credits remaining: {response.headers.get('x-requests-remaining', 'unknown')}")
-    return events
+# Compatibility for callers that patched the transport through this module.
+requests = odds_api.requests
 
 
 def refresh_odds(odds_df):

@@ -6,6 +6,7 @@ import nhl_client as nhlc
 import start_goalie.start_goalie_feats as sgf
 import start_goalie.start_goalie_sim as sgs
 import start_goalie.start_goalie_xgb as sgx
+from api import nhl as nhl_api
 from functools import lru_cache
 from datetime import datetime as dt
 from nhl_client import get_team_goalies
@@ -16,18 +17,20 @@ from xgoals.xgoal import load_xgoal_predictions
 
 
 @lru_cache(maxsize=None)
-def get_current_rostered_goalies(season):
-    '''Fetch the current rostered goalie ids once per season, reusing a same-day file cache across runs.'''
+def get_current_rostered_goalies(season, refresh=None):
+    '''Load rostered goalie ids, optionally refreshing the same-day cache from the NHL API.'''
     cache_path = Path(cons.util_data_folder) / f'rostered_goalies_{season}_{dt.now().strftime(cons.date_format_yyyy_mm_dd)}.json'
-    if cache_path.exists():
+    if cache_path.exists() and refresh is not True:
         return json.loads(cache_path.read_text())
 
     team_goalies = {}
-    for team in nhlc.nhl_client.teams.teams():
-        goalies = nhlc.nhl_client.teams.team_roster(
-            team_abbr=team['abbr'],
-            season=season,
-        )['goalies']
+    if refresh is False:
+        raise FileNotFoundError(
+            f'No current goalie roster cache found for {season}. Run the raw-data stage first.'
+        )
+
+    for team in nhl_api.fetch_teams():
+        goalies = nhl_api.fetch_team_roster(team['abbr'], season)['goalies']
         team_goalies[team['name']] = [goalie['id'] for goalie in goalies]
 
     cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -181,7 +184,7 @@ def build_start_goalie_df(sched_df, term_out=True):
 
     # get the current rostered goalies for each team
     if term_out: print('Fetching current rostered goalies...')
-    team_goalies_dict = get_current_rostered_goalies(cons.cur_season_name)
+    team_goalies_dict = get_current_rostered_goalies(cons.cur_season_name, refresh=False)
 
     start_goalie_df = sgf.add_possible_starters(start_goalie_df, team_goalies_dict)
 

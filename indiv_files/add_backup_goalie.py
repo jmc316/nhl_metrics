@@ -1,10 +1,8 @@
 import time
 import pandas as pd
 import constants as cons
-from nhlpy import NHLClient
+from api import nhl as nhl_api
 from schedule import load_sched_df
-
-nhl_client = NHLClient()
 
 def main():
     sched_df = load_sched_df()
@@ -19,7 +17,7 @@ def main():
             print(f'Processing game {idx + 1}/{tot_len}: {game_id}')
             try:
                 # fetch the schedule data for this week and day of week from the NHL API
-                boxscore = nhl_client.game_center.boxscore(game_id=game_id)
+                boxscore = nhl_api.fetch_boxscore(game_id)
             except Exception as ex:
                 # re-try this week's schedule if there was a timeout error
                 print(f'\t\t... {ex} ...')

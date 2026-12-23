@@ -1,9 +1,7 @@
 import pandas as pd
 import constants as cons
-from nhlpy import NHLClient
+from api import nhl as nhl_api
 from schedule import load_sched_df
-
-nhl_client = NHLClient()
 
 
 def main():
@@ -19,7 +17,7 @@ def main():
 
             # retrieve the play-by-play data for the game
             try:
-                pbp_response = nhl_client.game_center.play_by_play(game_id=game_id)
+                pbp_response = nhl_api.fetch_play_by_play(game_id)
             except Exception as e:
                 print(f'Failed to process game {game_id}: {e}')
                 continue

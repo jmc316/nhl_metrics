@@ -1,14 +1,10 @@
 import os
-import requests
 
 import pandas as pd
 import constants as cons
 
-from nhlpy import NHLClient
+from api import nhl as nhl_api
 from schedule import load_sched_df
-
-# Create an instance of the NHLClient
-nhl_client = NHLClient()
 
 
 def backfill():
@@ -105,7 +101,7 @@ def backfill():
             pass
 
         try:
-            game_data = nhl_client.game_center.play_by_play(gameId)
+            game_data = nhl_api.fetch_play_by_play(gameId)
 
             home_team_id = game_data['homeTeam']['id']
             away_team_id = game_data['awayTeam']['id']
@@ -116,7 +112,7 @@ def backfill():
 
         except:
             print(f"Failed to fetch nhl_client data for game {gameId}. Trying url request...")
-            boxscore_data = requests.get(f"https://api-web.nhle.com/v1/gamecenter/{gameId}/boxscore").json()
+            boxscore_data = nhl_api.fetch_boxscore(gameId)
 
             home_team_forwards = [player['playerId'] for player in boxscore_data['playerByGameStats']['homeTeam']['forwards']]
             home_team_defensemen = [player['playerId'] for player in boxscore_data['playerByGameStats']['homeTeam']['defense']]
