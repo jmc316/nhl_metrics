@@ -88,7 +88,7 @@ def daily_probability(today_dt, date_since, season, display_graphic=True):
     today_dt (str): The current date in 'YYYY-MM-DD' format.
     date_since (str): The start date for the analysis in 'YYYY-MM-DD' format.
     season (str): The season identifier.
-    display_graphic (bool, optional): Whether to display the cumulative bankroll growth graph (default: True).
+    display_graphic (bool, optional): Whether to draw and save the cumulative bankroll growth graph (default: True).
 
     Returns:
     tuple: The ending half- and quarter-Kelly bankrolls, or None if predictions are unavailable.
@@ -226,13 +226,19 @@ def daily_probability(today_dt, date_since, season, display_graphic=True):
         print(f'\t1u All Games return: {flat_playoff_returns[flat_all_col]:.2f}')
         print(f'\t1u +EV return: {flat_playoff_returns[flat_ev_col]:.2f}\n')
 
-    _, ax = plt.subplots()
-
-    # create a column that is the sum of each day's winnings
+# create a column that is the sum of each day's winnings
     odds_data_daily_full = odds_data.groupby(cons.game_date_col)[[f'{cons.winnings_col}_hlf', f'{cons.winnings_col}_qtr', flat_all_col, flat_ev_col]].sum().reset_index()
     # odds_data_daily_full['full_daily_return'] = odds_data_daily_full[f'{cons.winnings_col}_full'].cumsum()
     odds_data_daily_full['hlf_daily_return'] = odds_data_daily_full[f'{cons.winnings_col}_hlf'].cumsum()
     odds_data_daily_full['qtr_daily_return'] = odds_data_daily_full[f'{cons.winnings_col}_qtr'].cumsum()
+
+    half_kelly_bankroll = bankroll_init + odds_data_daily_full['hlf_daily_return'].iloc[-1]
+    qtr_kelly_bankroll = bankroll_init + odds_data_daily_full['qtr_daily_return'].iloc[-1]
+
+    if not display_graphic:
+        return half_kelly_bankroll, qtr_kelly_bankroll
+
+    _, ax = plt.subplots()
 
     # create y=0 line
     ax.axhline(0, color='black', linewidth=0.8, linestyle='-')
@@ -271,9 +277,6 @@ def daily_probability(today_dt, date_since, season, display_graphic=True):
     plt.savefig(cons.season_pred_folder.format(date=today_dt) + cons.pred_ret_filename.format(date_since=date_since, today_dt=today_dt).replace('.csv', '.png'), bbox_inches='tight')
     # plt.show()
     plt.close()
-
-    half_kelly_bankroll = bankroll_init + odds_data_daily_full['hlf_daily_return'].iloc[-1]
-    qtr_kelly_bankroll = bankroll_init + odds_data_daily_full['qtr_daily_return'].iloc[-1]
 
     return half_kelly_bankroll, qtr_kelly_bankroll
 

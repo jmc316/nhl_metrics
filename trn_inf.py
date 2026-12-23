@@ -73,12 +73,15 @@ def yesterday_predict():
     historic_predict(today_dt=yesterday.strftime(cons.date_format_yyyy_mm_dd))
 
 
-def historic_predict(today_dt=None):
+def historic_predict(today_dt=None, feature_df=None, render=True):
     '''
     Runs the historic prediction pipeline for the given date.
 
     Parameters:
-    today_dt (str, optional): The date for which to run the predictions in 'YYYY-MM-DD' format. Defaults to None, which uses the current date.
+    today_dt (str, optional): The date for which to run the predictions in 'YYYY-MM-DD' format. Defaults to None, which prompts for a date.
+    feature_df (pd.DataFrame, optional): Preloaded saved features, left unmodified so one load can serve many dates. Defaults to loading them from disk.
+    render (bool, optional): Whether to draw the SHAP, standings, playoff tree, and bankroll images. The prediction, standings,
+        playoff, and return CSVs and the MLflow metrics are produced either way. Defaults to True.
 
     Returns:
     None
@@ -87,23 +90,26 @@ def historic_predict(today_dt=None):
     if today_dt is None:
         today_dt = get_asofdate()
 
+    if feature_df is not None:
+        feature_df = feature_df.copy()
+
     with mlflow.start_run(run_name=f'inf_{today_dt.replace("-", "")}_{dt.now().strftime("%Y%m%d")}'):
 
         print(f'Updating predictions for current season as of {today_dt}...\n')
-        feature_df, model = predict_season(to_csv=True, rnd_prob=False, today_dt=today_dt)
+        feature_df, model = predict_season(to_csv=True, rnd_prob=False, today_dt=today_dt, feature_df=feature_df, term_out=render)
         feature_df_game_points = nhlu.assign_game_points(feature_df.loc[(feature_df[cons.game_type_col]==2) & (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col]))])
         season_results_df = nhlu.generate_final_standings(feature_df_game_points, today_dt, to_csv=True)
-        if not feature_df.loc[(feature_df[cons.game_type_col]==2) &
+        if render and not feature_df.loc[(feature_df[cons.game_type_col]==2) &
                         (feature_df[cons.season_name_col]==max(feature_df[cons.season_name_col])) &
                         feature_df[cons.last_period_col].isna()].empty:
             season_name = feature_df[cons.season_name_col].max()[:4] + '-' + feature_df[cons.season_name_col].max()[4:]
             nhlu.nhl_team_standings(season_name, today_dt, season_results_df)
-        playoff_df, _, _, _ = playoffs.playoff_tree_predictions(feature_df, season_results_df, today_dt)
+        playoff_df, _, _, _ = playoffs.playoff_tree_predictions(feature_df, season_results_df, today_dt, term_out=render, draw_tree=render)
 
         # set the first comparison date to the first date of the current season
         prob_date_since = playoff_df.loc[playoff_df[cons.season_name_col]==playoff_df[cons.season_name_col].max(),
                                             cons.starttime_est_col].dt.date.min().strftime(cons.date_format_yyyy_mm_dd)
-        daily_probability(today_dt, date_since=prob_date_since, season=playoff_df[cons.season_name_col].max())
+        daily_probability(today_dt, date_since=prob_date_since, season=playoff_df[cons.season_name_col].max(), display_graphic=render)
 
         # mlflow metrics logging
         mlflow_inf_metric_log(playoff_df, model)
@@ -191,22 +197,36 @@ def mlflow_inf_metric_log(playoff_df, model):
     mlflow.log_dict(feat_metrics_dict, "feature_metrics.json")
 
 
-def historic_range_predict():
+def historic_range_predict(start_dt=None, end_dt=None, render=None):
     '''
-    Runs the historic prediction pipeline for a range of dates from the start date to the selected end date.
+    Runs the historic prediction pipeline for a range of dates from the start date to the end date.
+    The saved features are loaded once and reused for every date.
+
+    Parameters:
+    start_dt (str, optional): First date in 'YYYY-MM-DD' format. Defaults to None, which prompts for it.
+    end_dt (str, optional): Last date in 'YYYY-MM-DD' format. Defaults to None, which prompts for it.
+    render (bool, optional): Whether to draw the per-date images. Defaults to None, which prompts for it.
 
     Returns:
     None
     '''
 
-    start_dt = get_asofdate()
+    if start_dt is None:
+        start_dt = get_asofdate()
 
-    print('Select date to generate predictions through:')
-    end_date = input('> ')
-    print()
+    if end_dt is None:
+        print('Select date to generate predictions through:')
+        end_dt = input('> ')
+        print()
 
-    for single_date in pd.date_range(start=start_dt, end=end_date):
-        historic_predict(today_dt=single_date.strftime(cons.date_format_yyyy_mm_dd))
+    if render is None:
+        print('Render SHAP, standings, playoff tree, and bankroll images for every date? (y/N)')
+        render = input('> ').strip().lower() in ('y', 'yes')
+        print()
+
+    feature_df = feature_data_load()
+    for single_date in pd.date_range(start=start_dt, end=end_dt):
+        historic_predict(today_dt=single_date.strftime(cons.date_format_yyyy_mm_dd), feature_df=feature_df, render=render)
 
 
 def todate_playoff_spot_predict():

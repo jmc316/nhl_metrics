@@ -13,7 +13,7 @@ from datetime import datetime as dt, timedelta
 from comp_vision.playoff_tree import display_playoff_tree
 
 
-def playoff_tree_predictions(regular_season_df, season_results_df, today_dt, term_out=True, to_csv=True, display_image=True, rnd_prob=False):
+def playoff_tree_predictions(regular_season_df, season_results_df, today_dt, term_out=True, to_csv=True, display_image=True, rnd_prob=False, draw_tree=True):
     '''
     Predicts the outcomes of the playoff tree based on regular season and season results data.
 
@@ -25,6 +25,7 @@ def playoff_tree_predictions(regular_season_df, season_results_df, today_dt, ter
     to_csv (bool): Whether to save the predictions to a CSV file (default: True).
     display_image (bool): Whether to display the playoff tree image (default: True).
     rnd_prob (bool): Whether to include round probabilities in the predictions (default: False).
+    draw_tree (bool): Whether to render and save the playoff tree image alongside the CSV (default: True).
 
     Returns:
     dict: A dictionary containing playoff matchups and their predicted outcomes.
@@ -311,7 +312,8 @@ def playoff_tree_predictions(regular_season_df, season_results_df, today_dt, ter
     if to_csv:
         print('\nSaving playoff predictions to CSV...')
         csvSave(playoff_df, cons.season_pred_folder.format(date=today_dt), cons.playoff_pred_filename.format(date=today_dt))
-        display_playoff_tree(all_matchups, playoff_df[cons.season_name_col].max(), today_dt, display_image=display_image)
+        if draw_tree:
+            display_playoff_tree(all_matchups, playoff_df[cons.season_name_col].max(), today_dt, display_image=display_image)
 
     return playoff_df, all_matchups, rounds_scheduled, rounds_completed
 

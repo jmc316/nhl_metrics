@@ -1,4 +1,5 @@
 import argparse
+import pandas as pd
 
 import constants as cons
 
@@ -46,10 +47,10 @@ def refresh_raw_data():
     return pbp_data_df
 
 
-def build_xgoal_features(pbp_data_df=None):
-    '''Build and save shot features from saved play-by-play data.'''
+def build_xgoal_features(pbp_data_df=None, incremental=False):
+    '''Build and save shot features from saved play-by-play data; incrementally, only the new or changed games.'''
     print('\n--- UPDATING xGOAL FEATURES ---')
-    return update_xgoal_feature_sets(pbp_data_df)
+    return update_xgoal_feature_sets(pbp_data_df, incremental=incremental)
 
 
 def train_xgoal(pbp_features=None):
@@ -154,21 +155,32 @@ def _expand_stages(stages):
     return expanded
 
 
-def run_daily_update(stages=None):
-    '''Run selected daily pipeline stages in dependency order.'''
+def run_daily_update(stages=None, incremental=False):
+    '''
+    Run selected daily pipeline stages in dependency order.
+
+    With incremental=True the xG feature stage only rebuilds new or changed games instead of every season.
+    '''
     selected = set(_expand_stages(stages))
     results = {}
 
     for stage_name, stage_func_name in STAGES:
         if stage_name in selected:
-            results[stage_name] = globals()[stage_func_name]()
+            stage_kwargs = {}
+            if stage_name == 'xgoal-features':
+                # reuse the PBP data the raw stage already loaded instead of parsing it from disk again
+                if isinstance(results.get('raw'), pd.DataFrame):
+                    stage_kwargs['pbp_data_df'] = results['raw']
+                if incremental:
+                    stage_kwargs['incremental'] = True
+            results[stage_name] = globals()[stage_func_name](**stage_kwargs)
 
     return results
 
 
-def main(stages=None):
+def main(stages=None, incremental=False):
     '''Run the complete daily update, or the selected stages when provided.'''
-    return run_daily_update(stages)
+    return run_daily_update(stages, incremental=incremental)
 
 
 def _parse_args():
@@ -177,13 +189,18 @@ def _parse_args():
     parser.add_argument(
         'stages',
         nargs='*',
-        default=['all'],
+        default=None,
         choices=choices,
         help='Pipeline stages to run in dependency order.',
+    )
+    parser.add_argument(
+        '--incremental',
+        action='store_true',
+        help='Rebuild xG shot features only for new or changed games. Omit after changing the feature logic.',
     )
     return parser.parse_args()
 
 
 if __name__ == '__main__':
     args = _parse_args()
-    main(args.stages)
+    main(args.stages, incremental=args.incremental)

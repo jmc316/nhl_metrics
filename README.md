@@ -57,6 +57,20 @@ python daily_update.py game-features game-train game-predict
 Stages always execute in dependency order. The raw stage is the only stage that
 refreshes API-backed data; feature, training, and prediction stages use saved data.
 
+Add `--incremental` to rebuild xG shot features only for games that are new, whose
+play-by-play changed, or whose shooter handedness became known, instead of every
+season. The first incremental run (or one with no `xgoal_features_manifest.json` in
+the xG feature folder) performs a full rebuild and records the state. Run without
+the flag after changing the feature logic.
+
+```bash
+python daily_update.py xgoal --incremental
+```
+
+The interactive "Update range of historic predictions" option loads the saved features
+once and asks whether to render the per-date SHAP, standings, playoff tree, and
+bankroll images. Answer no to skip them; all CSVs and MLflow metrics are still written.
+
 ![Playoff Probabilities](images/sample_playoff_tree.png)
 
 ## Model
