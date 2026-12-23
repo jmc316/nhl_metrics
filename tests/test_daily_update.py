@@ -10,6 +10,63 @@ from features import features
 from start_goalie import start_goalie
 
 
+def test_run_daily_update_supports_groups_in_dependency_order(monkeypatch):
+    calls = []
+    for _, function_name in daily_update.STAGES:
+        monkeypatch.setattr(
+            daily_update,
+            function_name,
+            lambda stage=function_name: calls.append(stage),
+        )
+
+    daily_update.run_daily_update(['game', 'xgoal'])
+
+    assert calls == [
+        'build_xgoal_features',
+        'train_xgoal',
+        'predict_xgoal',
+        'build_game_features',
+        'train_game_model',
+        'make_game_predictions',
+    ]
+
+
+def test_run_daily_update_can_run_only_raw_refresh(monkeypatch):
+    raw = Mock()
+    downstream = Mock()
+    monkeypatch.setattr(daily_update, 'refresh_raw_data', raw)
+    monkeypatch.setattr(daily_update, 'build_xgoal_features', downstream)
+
+    daily_update.run_daily_update('raw')
+
+    raw.assert_called_once_with()
+    downstream.assert_not_called()
+
+
+def test_current_rostered_goalies_are_cached_per_season(monkeypatch, tmp_path):
+    monkeypatch.setattr(cons, 'util_data_folder', str(tmp_path))
+    teams = Mock()
+    teams.teams.return_value = [{'abbr': 'TST', 'name': 'Test Team'}]
+    teams.team_roster.return_value = {
+        'goalies': [{'id': 10}, {'id': 11}],
+    }
+    monkeypatch.setattr(start_goalie.nhlc.nhl_client, 'teams', teams)
+    start_goalie.get_current_rostered_goalies.cache_clear()
+
+    first = start_goalie.get_current_rostered_goalies('20252026')
+    second = start_goalie.get_current_rostered_goalies('20252026')
+
+    assert first is second
+    assert first == {'Test Team': [10, 11]}
+    teams.teams.assert_called_once_with()
+    teams.team_roster.assert_called_once_with(team_abbr='TST', season='20252026')
+
+    # a fresh process (empty in-memory cache) reuses the same-day file instead of calling the API again
+    start_goalie.get_current_rostered_goalies.cache_clear()
+    assert start_goalie.get_current_rostered_goalies('20252026') == first
+    teams.teams.assert_called_once_with()
+
+
 @pytest.mark.parametrize('game_type', [2, 3])
 def test_daily_update_uses_saved_goalie_features_and_predictions(monkeypatch, tmp_path, game_type):
     schedule = pd.DataFrame({
@@ -55,8 +112,15 @@ def test_daily_update_uses_saved_goalie_features_and_predictions(monkeypatch, tm
     monkeypatch.setattr(start_goalie.sgs, 'simulate_future_probs', simulation)
     game_features = Mock()
     monkeypatch.setattr(features, 'feat_update', game_features)
-    for name in ('update_odds_file', 'update_pbp_data', 'run_xgoal_pipeline', 'train_model', 'yesterday_predict', 'todate_predict'):
+    monkeypatch.setattr(daily_update, 'update_player_cache_from_pbp', Mock())
+    monkeypatch.setattr(daily_update, 'get_current_rostered_goalies', Mock())
+    monkeypatch.setattr(daily_update, 'update_venue_geolocations', Mock())
+    for name in ('update_odds_file', 'update_pbp_data', 'train_xgoal_model',
+                 'generate_xgoal_predictions', 'train_model', 'yesterday_predict',
+                 'todate_predict'):
         monkeypatch.setattr(daily_update, name, Mock())
+    monkeypatch.setattr(daily_update, 'update_xgoal_feature_sets', Mock(return_value=pd.DataFrame()))
+    monkeypatch.setattr(daily_update, 'load_xgoal_features', Mock(return_value=pd.DataFrame()))
 
     daily_update.main()
 

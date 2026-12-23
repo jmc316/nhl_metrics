@@ -4,6 +4,7 @@ playoff_sched_format = [0, 2, 5, 7, 10, 12, 15]
 final_sched_format = [0, 3, 6, 9, 12, 15, 18]
 playoff_round_buffer = 2
 api_timeout_wait_time = 3
+schedule_future_update_weeks = 4
 
 game_id_col = 'gameId'
 season_col = 'season'

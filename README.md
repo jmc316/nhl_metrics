@@ -39,6 +39,24 @@ including per-game SHAP explanations.
 - Provides `daily_update.py` to run the full pipeline (schedule, odds, play-by-play,
   xG, starting goalies, game features, training, and predictions) without prompts.
 
+All outbound NHL and odds requests are isolated in the `api/` package. Application
+modules use its fetch functions so HTTP endpoints and connection setup remain in one
+place; domain transformations and retry behavior stay in their calling modules.
+
+The daily pipeline can run all stages or only selected stages:
+
+```bash
+python daily_update.py
+python daily_update.py raw
+python daily_update.py xgoal
+python daily_update.py goalies
+python daily_update.py game
+python daily_update.py game-features game-train game-predict
+```
+
+Stages always execute in dependency order. The raw stage is the only stage that
+refreshes API-backed data; feature, training, and prediction stages use saved data.
+
 ![Playoff Probabilities](images/sample_playoff_tree.png)
 
 ## Model

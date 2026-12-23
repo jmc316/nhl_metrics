@@ -1,19 +1,16 @@
 import time
 import json
-import requests
 
 import pandas as pd
 import constants as cons
 import utils.player_feat_utils as pl_ut
 
-from nhlpy import NHLClient
+from api import nhl as nhl_api
+from requests.exceptions import RequestException
 
-# Create an instance of the NHLClient
-nhl_client = NHLClient()
-
-# reuse a single session for connection pooling across all raw HTTP calls
-http_session = requests.Session()
-REQUEST_TIMEOUT_SECS = 10
+# Compatibility aliases for existing integrations and tests.
+nhl_client = nhl_api.nhl_client
+http_session = nhl_api.http_session
 
 
 def get_sched_data(week, dow, is_historical):
@@ -32,7 +29,9 @@ def get_sched_data(week, dow, is_historical):
     while True:
         try:
             # fetch the schedule data for this week and day of week from the NHL API
-            weekly_sched_raw = pd.DataFrame(nhl_client.schedule.weekly_schedule(date=week.strftime("%Y-%m-%d"))['gameWeek'][dow]['games'])
+            weekly_sched_raw = pd.DataFrame(
+                nhl_api.fetch_weekly_schedule(week.strftime("%Y-%m-%d"))['gameWeek'][dow]['games']
+            )
         except Exception as ex:
             # re-try this week's schedule if there was a timeout error
             print(f'\t\t... {ex} ...')
@@ -88,7 +87,7 @@ def get_sched_data(week, dow, is_historical):
 
             for idx, gameId in weekly_sched[cons.game_id_col].items():
 
-                pbp_data = nhl_client.game_center.play_by_play(gameId)
+                pbp_data = nhl_api.fetch_play_by_play(gameId)
 
                 # get the lineup data
                 home_team_roster, away_team_roster = get_game_lineups(gameId, pbp_data=pbp_data)
@@ -129,7 +128,7 @@ def get_team_goalies(sched_df, player_df, team_name):
     # get the goalies listed on the team roster
     while True:
         try:
-            team_roster_goalies_data = nhl_client.teams.team_roster(team_abbr=team_abbv, season=cur_season)['goalies']
+            team_roster_goalies_data = nhl_api.fetch_team_roster(team_abbv, cur_season)['goalies']
             break
         except Exception as ex:
             # re-try the roster retrieval if there was a timeout error
@@ -204,7 +203,7 @@ def get_team_data(gameId, pbp_data=None):
     '''
 
     if pbp_data is None:
-        pbp_data = nhl_client.game_center.play_by_play(gameId)
+        pbp_data = nhl_api.fetch_play_by_play(gameId)
 
     team_data = {}
     valid_event_types = ['shot-on-goal', 'missed-shot', 'blocked-shot', 'penalty']
@@ -251,7 +250,7 @@ def get_team_data(gameId, pbp_data=None):
                     team_data[gameId]['away_penalty'] += 1
 
     # need match summary for power play goals
-    match_summary = nhl_client.game_center.match_up(game_id=gameId)
+    match_summary = nhl_api.fetch_match_up(gameId)
 
     # loop through the scoring summary and accumulate a count of PP goals
     i = 0
@@ -284,10 +283,9 @@ def get_goalie_data(gameId):
     pd.DataFrame: A DataFrame containing goalie data for the specified game.
     '''
 
-    url = f"https://api-web.nhle.com/v1/gamecenter/{gameId}/boxscore"
     try:
-        boxscore_data = http_session.get(url, timeout=REQUEST_TIMEOUT_SECS).json()
-    except (requests.exceptions.RequestException, ValueError):
+        boxscore_data = nhl_api.fetch_boxscore(gameId)
+    except (RequestException, ValueError):
         print(f"Failed to fetch data for game {gameId}. Skipping...")
         return None
 
@@ -296,31 +294,43 @@ def get_goalie_data(gameId):
         cons.starttime_est_col: pd.to_datetime(boxscore_data['startTimeUTC']).tz_convert(cons.est_tz).tz_localize(None),
     }
 
-    # build a single wide row per game with home_/away_ prefixed goalie stats, keeping only the starter for each team
+    # Build a single wide row per game with home_/away_ prefixed goalie stats.
+    # Starter fields must come from the goalie marked starter=True, while backup fields
+    # must come only from a non-starter. Do not let array order overwrite starter stats.
     for team, goalies in (('home', boxscore_data['playerByGameStats']['homeTeam']['goalies']),
                           ('away', boxscore_data['playerByGameStats']['awayTeam']['goalies'])):
-        for goalie in goalies:
-            if (goalie['toi'] == '00:00') or (not goalie['starter']):
-                game_row[f'{team}_backup_name'] = goalie['name']['default'] if not goalie['starter'] else None
-                game_row[f'{team}_backup_id'] = goalie['playerId'] if not goalie['starter'] else None
+        starters = [goalie for goalie in goalies if goalie['starter']]
+        backups = [goalie for goalie in goalies if not goalie['starter']]
 
-            game_row[f'{team}_goalie_name'] = goalie['name']['default']
-            game_row[f'{team}_goalie_id'] = goalie['playerId']
-            game_row[f'{team}_starter'] = goalie['starter']
-            game_row[f'{team}_toi_secs'] = int(goalie['toi'].split(':')[0])*60+int(goalie['toi'].split(':')[1])
-            game_row[f'{team}_ev_shots_against'] = int(goalie['evenStrengthShotsAgainst'].split('/')[1])
-            game_row[f'{team}_ev_saves'] = int(goalie['evenStrengthShotsAgainst'].split('/')[0])
-            game_row[f'{team}_ev_goals_against'] = int(goalie['evenStrengthGoalsAgainst'])
-            game_row[f'{team}_sh_shots_against'] = int(goalie['shorthandedShotsAgainst'].split('/')[1])
-            game_row[f'{team}_sh_saves'] = int(goalie['shorthandedShotsAgainst'].split('/')[0])
-            game_row[f'{team}_sh_goals_against'] = int(goalie['shorthandedGoalsAgainst'])
-            game_row[f'{team}_pp_shots_against'] = int(goalie['powerPlayShotsAgainst'].split('/')[1])
-            game_row[f'{team}_pp_saves'] = int(goalie['powerPlayShotsAgainst'].split('/')[0])
-            game_row[f'{team}_pp_goals_against'] = int(goalie['powerPlayGoalsAgainst'])
-            game_row[f'{team}_tot_shots_against'] = goalie['shotsAgainst']
-            game_row[f'{team}_tot_saves'] = goalie['saves']
-            game_row[f'{team}_tot_goals_against'] = goalie['goalsAgainst']
-            game_row[f'{team}_decision'] = goalie['decision'] if 'decision' in goalie else None
+        if backups:
+            backup = backups[0]
+            game_row[f'{team}_backup_name'] = backup['name']['default']
+            game_row[f'{team}_backup_id'] = backup['playerId']
+        else:
+            game_row[f'{team}_backup_name'] = None
+            game_row[f'{team}_backup_id'] = None
+
+        if not starters:
+            continue
+
+        goalie = starters[0]
+        game_row[f'{team}_goalie_name'] = goalie['name']['default']
+        game_row[f'{team}_goalie_id'] = goalie['playerId']
+        game_row[f'{team}_starter'] = goalie['starter']
+        game_row[f'{team}_toi_secs'] = int(goalie['toi'].split(':')[0])*60+int(goalie['toi'].split(':')[1])
+        game_row[f'{team}_ev_shots_against'] = int(goalie['evenStrengthShotsAgainst'].split('/')[1])
+        game_row[f'{team}_ev_saves'] = int(goalie['evenStrengthShotsAgainst'].split('/')[0])
+        game_row[f'{team}_ev_goals_against'] = int(goalie['evenStrengthGoalsAgainst'])
+        game_row[f'{team}_sh_shots_against'] = int(goalie['shorthandedShotsAgainst'].split('/')[1])
+        game_row[f'{team}_sh_saves'] = int(goalie['shorthandedShotsAgainst'].split('/')[0])
+        game_row[f'{team}_sh_goals_against'] = int(goalie['shorthandedGoalsAgainst'])
+        game_row[f'{team}_pp_shots_against'] = int(goalie['powerPlayShotsAgainst'].split('/')[1])
+        game_row[f'{team}_pp_saves'] = int(goalie['powerPlayShotsAgainst'].split('/')[0])
+        game_row[f'{team}_pp_goals_against'] = int(goalie['powerPlayGoalsAgainst'])
+        game_row[f'{team}_tot_shots_against'] = goalie['shotsAgainst']
+        game_row[f'{team}_tot_saves'] = goalie['saves']
+        game_row[f'{team}_tot_goals_against'] = goalie['goalsAgainst']
+        game_row[f'{team}_decision'] = goalie['decision'] if 'decision' in goalie else None
 
     return pd.DataFrame([game_row])
 
@@ -338,7 +348,7 @@ def get_game_lineups(gameId, pbp_data=None):
     '''
 
     if pbp_data == None:
-        pbp_data = nhl_client.game_center.play_by_play(gameId)
+        pbp_data = nhl_api.fetch_play_by_play(gameId)
                     
     home_team_id = pbp_data['homeTeam']['id']
     away_team_id = pbp_data['awayTeam']['id']
@@ -373,7 +383,7 @@ def get_offseason_lineups(player_df, cur_season, sched_df_cur, term_out=True):
         team_abbv = cons.team_name_addrev_map[team_name]
         while True:
             try:
-                team_roster = nhl_client.teams.team_roster(team_abbr=team_abbv, season=cur_season)
+                team_roster = nhl_api.fetch_team_roster(team_abbv, cur_season)
                 break
             except Exception as ex:
                 # re-try the roster retrieval if there was a timeout error
@@ -485,7 +495,7 @@ def get_nhl_team_standings():
     while True:
         try:
             # Fetch the standings
-            data_df = pd.DataFrame(nhl_client.standings.league_standings()['standings'])
+            data_df = pd.DataFrame(nhl_api.fetch_league_standings()['standings'])
         except Exception as ex:
             # re-try this week's schedule if there was a timeout error
             print(f'\t\t... {ex} ...')

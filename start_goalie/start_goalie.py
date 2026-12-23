@@ -1,3 +1,4 @@
+import json
 import numpy as np
 import pandas as pd
 import constants as cons
@@ -5,11 +6,36 @@ import nhl_client as nhlc
 import start_goalie.start_goalie_feats as sgf
 import start_goalie.start_goalie_sim as sgs
 import start_goalie.start_goalie_xgb as sgx
+from api import nhl as nhl_api
+from functools import lru_cache
+from datetime import datetime as dt
 from nhl_client import get_team_goalies
 from pathlib import Path
 from schedule import load_sched_df, prepare_sched_df_features
 from utils.file_utils import csvLoad
 from xgoals.xgoal import load_xgoal_predictions
+
+
+@lru_cache(maxsize=None)
+def get_current_rostered_goalies(season, refresh=None):
+    '''Load rostered goalie ids, optionally refreshing the same-day cache from the NHL API.'''
+    cache_path = Path(cons.util_data_folder) / f'rostered_goalies_{season}_{dt.now().strftime(cons.date_format_yyyy_mm_dd)}.json'
+    if cache_path.exists() and refresh is not True:
+        return json.loads(cache_path.read_text())
+
+    team_goalies = {}
+    if refresh is False:
+        raise FileNotFoundError(
+            f'No current goalie roster cache found for {season}. Run the raw-data stage first.'
+        )
+
+    for team in nhl_api.fetch_teams():
+        goalies = nhl_api.fetch_team_roster(team['abbr'], season)['goalies']
+        team_goalies[team['name']] = [goalie['id'] for goalie in goalies]
+
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps(team_goalies))
+    return team_goalies
 
 
 def predict_starting_goalies_simple(sched_df, player_df, season_type, term_out=True):
@@ -158,10 +184,7 @@ def build_start_goalie_df(sched_df, term_out=True):
 
     # get the current rostered goalies for each team
     if term_out: print('Fetching current rostered goalies...')
-    team_goalies_dict = {}
-    for team in nhlc.nhl_client.teams.teams():
-        goalies = nhlc.nhl_client.teams.team_roster(team_abbr=team['abbr'], season=cons.cur_season_name)['goalies']
-        team_goalies_dict[team['name']] = [goalie['id'] for goalie in goalies]
+    team_goalies_dict = get_current_rostered_goalies(cons.cur_season_name, refresh=False)
 
     start_goalie_df = sgf.add_possible_starters(start_goalie_df, team_goalies_dict)
 

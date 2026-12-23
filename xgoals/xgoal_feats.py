@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 from xgoals.play_by_play import load_pbp_data
-from xgoals.player_cache import update_player_cache, load_player_cache
+from xgoals.player_cache import load_player_cache
 
 SHOT_PLAY_TYPES = ['shot-on-goal', 'blocked-shot', 'missed-shot', 'goal']
 NONPLAY_EVENTS = ['period-start', 'stoppage', 'game-end', 'delayed-penalty', 'shootout-complete']  # keep period-end
@@ -338,8 +338,7 @@ def add_player_hand(shot_data_df):
         DataFrame with the added 'shootsCatches' column.
     '''
 
-    # load the player handedness cache file and update it with any new players from the shot data
-    update_player_cache(shot_data_df)
+    # Player metadata is refreshed by the raw-data stage; feature generation stays offline.
     player_hand_df = load_player_cache()
 
     # merge the handedness information into the shot data
