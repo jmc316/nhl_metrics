@@ -307,6 +307,7 @@ def update_playoff_spot_probabilities():
         case '2': # 'Update historic Playoff Spot Probabilities'
             historic_playoff_spot_predict()
 
+
 def train_model():
     '''
     Trains the model using the available feature data and saves the trained model to a file.

@@ -113,16 +113,12 @@ def sched_features_update(data_df_in=None, verbose=False):
 
         # add a feature that counts the number of time zones crossed for each team in the last N days for each season
         if feature == cons.crossed_tz_n_days_col:
+            team_games = _time_zone_travel(data_df)
             for window in cons.sched_feat_windows:
-                # if verbose: print(f'\t\tProcessing window: {window}')
-                data_df = time_zones_crossed_last_n_days(data_df, team_col=cons.home_team_name_col, n=window)
-                data_df = time_zones_crossed_last_n_days(data_df, team_col=cons.away_team_name_col, n=window)
-
-                # create relational feature, drop individual features
-                home_tz_crossed_col = cons.crossed_tz_n_days_col.format(pre='home', n=window)
-                away_tz_crossed_col = cons.crossed_tz_n_days_col.format(pre='away', n=window)
-                data_df[cons.crossed_tz_n_days_col.format(pre='rel', n=window)] = data_df[home_tz_crossed_col] - data_df[away_tz_crossed_col]
-                data_df = data_df.drop(columns=[home_tz_crossed_col, away_tz_crossed_col])
+                totals = _rolling_time_zone_travel(team_games, window)
+                home = _align_time_zone_travel(team_games, totals, cons.home_team_name_col, data_df.index)
+                away = _align_time_zone_travel(team_games, totals, cons.away_team_name_col, data_df.index)
+                data_df[cons.crossed_tz_n_days_col.format(pre='rel', n=window)] = home - away
             continue
 
         # add a feature that indicates the timezone of the venue for each game
@@ -679,10 +675,8 @@ def _venue_utc_offset_hours(data_df):
 
     offsets = pd.Series(np.nan, index=data_df.index, dtype=float)
     for tz_name, idx in tz_names.groupby(tz_names).groups.items():
-        if pd.isna(tz_name):
-            continue
         localized = game_est.loc[idx].dt.tz_convert(tz_name)
-        offsets.loc[idx] = localized.apply(lambda ts: ts.utcoffset().total_seconds() / 3600.0)
+        offsets.loc[idx] = (localized.dt.tz_localize(None) - localized.dt.tz_convert(None)).dt.total_seconds() / 3600
 
     return offsets
 
@@ -700,17 +694,14 @@ def time_zones_crossed_last_n_days(data_df, team_col, n):
     Returns:
     pd.DataFrame: Updated data frame with the time zones crossed in the last N games column added.
     '''
+    team_games = _time_zone_travel(data_df)
+    totals = _rolling_time_zone_travel(team_games, n)
+    target_col = cons.crossed_tz_n_days_col.format(pre=team_col[:4], n=n)
+    data_df[target_col] = _align_time_zone_travel(team_games, totals, team_col, data_df.index)
+    return data_df
 
-    # Local helper column names used for temporary reshaping.
-    row_id_col = '_row_id'
-    team_col_name = '_team'
-    source_col_name = '_source_col'
-    tz_offset_col_name = '_tz_offset_hours'
-    tz_crossed_col_name = '_tz_crossed'
-    season_col_name = '_season'
-    game_date_col_name = '_game_date_dt'
 
-    # Materialize source columns once as numpy arrays for faster construction.
+def _time_zone_travel(data_df):
     row_ids = data_df.index.to_numpy()
     game_dates = pd.to_datetime(data_df[cons.starttime_est_col], errors='coerce').to_numpy()
     seasons = data_df[cons.season_name_col].to_numpy()
@@ -721,37 +712,32 @@ def time_zones_crossed_last_n_days(data_df, team_col, n):
     n_rows = len(data_df)
     # Build one row per team appearance (home + away) so diff() can be computed uniformly.
     all_team_games = pd.DataFrame({
-        row_id_col: np.concatenate([row_ids, row_ids]),
-        team_col_name: np.concatenate([home_teams, away_teams]),
-        season_col_name: np.concatenate([seasons, seasons]),
-        game_date_col_name: np.concatenate([game_dates, game_dates]),
-        tz_offset_col_name: np.concatenate([tz_offsets, tz_offsets]),
-        source_col_name: np.concatenate([
+        '_row_id': np.tile(row_ids, 2),
+        '_team': np.concatenate([home_teams, away_teams]),
+        '_season': np.tile(seasons, 2),
+        '_game_date_dt': np.tile(game_dates, 2),
+        '_tz_offset_hours': np.tile(tz_offsets, 2),
+        '_source_col': np.concatenate([
             np.full(n_rows, cons.home_team_name_col, dtype=object),
             np.full(n_rows, cons.away_team_name_col, dtype=object)
         ])
     })
 
     # Within each team-season timeline, compute the time zones crossed traveling into each game.
-    all_team_games = all_team_games.sort_values(by=[team_col_name, season_col_name, game_date_col_name, row_id_col])
-    games_grouped = all_team_games.groupby([team_col_name, season_col_name], sort=False)
-    tz_crossed_per_game = games_grouped[tz_offset_col_name].diff().abs()
+    all_team_games = all_team_games.sort_values(by=['_team', '_season', '_game_date_dt', '_row_id'])
+    games_grouped = all_team_games.groupby(['_team', '_season'], sort=False)
+    all_team_games['_tz_crossed'] = games_grouped['_tz_offset_hours'].diff().abs()
+    return all_team_games
 
-    # Sum the zones crossed over the trailing N games (including the travel into the current game).
-    all_team_games[tz_crossed_col_name] = tz_crossed_per_game.groupby(
-        [all_team_games[team_col_name], all_team_games[season_col_name]], sort=False
-    ).transform(lambda s: s.rolling(window=n, min_periods=1).sum())
 
-    # Select either home-side or away-side values and align back to the original dataframe index.
-    target_series = all_team_games.loc[
-        all_team_games[source_col_name] == team_col,
-        [row_id_col, tz_crossed_col_name]
-    ].set_index(row_id_col)[tz_crossed_col_name]
+def _rolling_time_zone_travel(team_games, n):
+    return (team_games.groupby(['_team', '_season'], sort=False)['_tz_crossed']
+            .rolling(window=n, min_periods=1).sum().droplevel([0, 1]))
 
-    target_col = cons.crossed_tz_n_days_col.format(pre=team_col[:4], n=n)
-    data_df[target_col] = target_series.reindex(row_ids).fillna(0).astype(int)
 
-    return data_df
+def _align_time_zone_travel(team_games, totals, team_col, index):
+    row_ids = team_games.loc[team_games['_source_col'] == team_col, '_row_id']
+    return totals.reindex(row_ids.index).set_axis(row_ids).reindex(index).fillna(0).astype(int)
 
 
 def is_home_opener(data_df):

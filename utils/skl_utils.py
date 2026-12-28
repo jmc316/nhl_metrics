@@ -12,6 +12,7 @@ import matplotlib.pyplot as plt
 
 from mlflow import MlflowClient
 from datetime import datetime as dt
+from functools import lru_cache
 from mlflow.models import infer_signature
 from sklearn.preprocessing import LabelEncoder
 from sklearn.ensemble import RandomForestClassifier
@@ -336,6 +337,14 @@ def should_promote(new_log_loss, baseline_log_loss):
     return True, 'passed sanity check'
 
 
+@lru_cache(maxsize=1)
+def _load_registered_model(tracking_uri, registry_uri, model_name, version):
+    '''Cache by registry and version, not by the movable champion alias.'''
+    model = mlflow.sklearn.load_model(f'models:/{model_name}/{version}')
+    model.mlflow_model_version = version
+    return model
+
+
 def model_inference(data_df, feature_list, today_dt, rnd_prob=False, model=None):
     '''
     Predict outcomes and win probabilities for all not-yet-played games and merge them back into data_df.
@@ -353,26 +362,13 @@ def model_inference(data_df, feature_list, today_dt, rnd_prob=False, model=None)
 
     silence_parallel_warning()
 
-    # if the model is not passed in, load it from the pkl file
-    if not model:
-        # model = pklLoad(cons.model_files_folder, cons.sklearn_model_filename)
+    if model is None:
         champion_version = MlflowClient().get_model_version_by_alias(cons.mlflow_model_name, cons.mlflow_champion_alias).version
-        model = mlflow.sklearn.load_model(f"models:/{cons.mlflow_model_name}/{champion_version}")
+        model = _load_registered_model(mlflow.get_tracking_uri(), mlflow.get_registry_uri(),
+                                       cons.mlflow_model_name, champion_version)
 
-        # remember the exact registered version so inference runs can record it (the champion alias moves)
-        model.mlflow_model_version = champion_version
-
-    x_predict_df = data_df[data_df[cons.home_team_win_col].isna()][feature_list]
-
-    # save the features used to create this model for future reference
-    # txtSave(feature_list, cons.season_pred_folder.format(date=today_dt), cons.model_features_filename.format(model='skl_rf'))
-        
-    # make predictions on the prediction set
-    predictset_predictions = model.predict(x_predict_df)
-
-    # update the original data_df with the predictions for the target variables and determine the last period based on the predicted scores
-    predict_df = data_df[data_df[cons.home_team_win_col].isna()]
-
+    predict_df = data_df.loc[data_df[cons.home_team_win_col].isna()].copy()
+    x_predict_df = predict_df[feature_list]
     probs = model.predict_proba(x_predict_df)
     home_win_prob = probs[:, 1]  # column 1 = probability of class "1" (home win)
     away_win_prob = probs[:, 0]  # column 0 = probability of class "0" (away win)
@@ -385,7 +381,7 @@ def model_inference(data_df, feature_list, today_dt, rnd_prob=False, model=None)
         predict_df[cons.home_win_prob_col] = sim_home_wins.astype(int)
         predict_df[cons.away_win_prob_col] = (~sim_home_wins).astype(int)
     else:
-        predict_df[cons.home_team_win_col] = predictset_predictions
+        predict_df[cons.home_team_win_col] = model.predict(x_predict_df)
         predict_df[cons.home_win_prob_col] = home_win_prob
         predict_df[cons.away_win_prob_col] = away_win_prob
 
