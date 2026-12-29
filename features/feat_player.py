@@ -1,4 +1,5 @@
 import json
+from functools import cache
 
 import numpy as np
 import pandas as pd
@@ -79,83 +80,40 @@ def lineup_strength(data_df, player_df, decay=0.7):
 
     # Precompute each player's prior-season values once so every matchup can be scored with a
     # direct lookup instead of re-filtering the full player history for each lineup member.
+    seasons = player_df[cons.season_name_col].to_numpy()
+    values = player_df['value'].to_numpy(dtype=float)
     player_histories = {}
-    for player_id, group in player_df.groupby('playerId', sort=False):
-        group = group.sort_values(by=cons.season_name_col, ascending=True)
-        player_histories[player_id] = {
-            cons.season_name_col: group[cons.season_name_col].to_numpy(),
-            'value': group['value'].to_numpy(dtype=float),
-            'value_per60': group['value_per60'].to_numpy(dtype=float),
-        }
+    for player_id, indices in player_df.groupby('playerId', sort=False).indices.items():
+        indices = indices[np.argsort(seasons[indices])]
+        player_histories[player_id] = seasons[indices], values[indices]
 
-    asof_cache = {}
-
+    @cache
     def get_asof_value(player_id, season_label):
-
-        # cache repeated (player, season) lookups since the same lineup often recurs across games
-        cache_key = (player_id, season_label)
-        if cache_key in asof_cache:
-            return asof_cache[cache_key]
-
         history = player_histories.get(player_id)
         if history is None:
-            asof_cache[cache_key] = (pl_ut.DEFAULT_VALUE_PER60, pl_ut.DEFAULT_VALUE)
-            return asof_cache[cache_key]
+            return pl_ut.DEFAULT_VALUE
 
         # only consider seasons strictly before season_label, to avoid leaking future data
-        seasons = history[cons.season_name_col]
-        prior_idx = np.searchsorted(seasons, season_label, side='left')
-        prior_value_per60 = history['value_per60'][:prior_idx]
-        prior_values = history['value'][:prior_idx]
+        player_seasons, player_values = history
+        prior_idx = np.searchsorted(player_seasons, season_label, side='left')
+        if prior_idx == 0:
+            return pl_ut.DEFAULT_VALUE
 
-        if len(prior_value_per60) == 0:
-            asof_cache[cache_key] = (pl_ut.DEFAULT_VALUE_PER60, pl_ut.DEFAULT_VALUE)
-            return asof_cache[cache_key]
+        weights = [decay ** (prior_idx - 1 - i) for i in range(prior_idx)]
+        return np.average(player_values[:prior_idx], weights=weights)
 
-        weights = [decay ** (len(prior_values) - 1 - i) for i in range(len(prior_values))]
-        value_per60 = np.average(prior_value_per60, weights=weights)
-        value = np.average(prior_values, weights=weights)
-        asof_cache[cache_key] = (value_per60, value)
-        return asof_cache[cache_key]
+    @cache
+    def score_lineup(season_label, lineup):
+        strength = 0
+        for player in json.loads(lineup):
+            strength += get_asof_value(player, season_label)
+        return strength
 
-    # for every matchup, compute the sum value of each lineup's player values based off a weighted average of each player's previous season's value and value_per60
-    home_lineup_strengths_per60 = []
-    away_lineup_strengths_per60 = []
-    home_lineup_strengths = []
-    away_lineup_strengths = []
-
-    data_df.loc[data_df[cons.home_lineup_col].isnull(), cons.home_lineup_col] = '[]'
-    data_df.loc[data_df[cons.away_lineup_col].isnull(), cons.away_lineup_col] = '[]'
-
-    # parse each lineup's JSON once per row (vectorized column op) instead of inside the per-row loop
-    home_lineups = data_df[cons.home_lineup_col].map(json.loads)
-    away_lineups = data_df[cons.away_lineup_col].map(json.loads)
-
-    for season_label, home_lineup, away_lineup in zip(data_df[cons.season_name_col], home_lineups, away_lineups):
-
-        home_strength_per60 = 0
-        away_strength_per60 = 0
-        home_strength = 0
-        away_strength = 0
-
-        for player in home_lineup:
-            value_per60, value = get_asof_value(player, season_label)
-            home_strength_per60 += value_per60 if value_per60 is not None else 0
-            home_strength += value if value is not None else 0
-
-        for player in away_lineup:
-            value_per60, value = get_asof_value(player, season_label)
-            away_strength_per60 += value_per60 if value_per60 is not None else 0
-            away_strength += value if value is not None else 0
-
-        home_lineup_strengths_per60.append(home_strength_per60)
-        away_lineup_strengths_per60.append(away_strength_per60)
-        home_lineup_strengths.append(home_strength)
-        away_lineup_strengths.append(away_strength)
-
-    # data_df[cons.lineup_strength_per60_col.format(pre='home')] = home_lineup_strengths_per60
-    # data_df[cons.lineup_strength_per60_col.format(pre='away')] = away_lineup_strengths_per60
-    data_df[cons.lineup_strength_col.format(pre='home')] = home_lineup_strengths
-    data_df[cons.lineup_strength_col.format(pre='away')] = away_lineup_strengths
+    for side, lineup_col in (('home', cons.home_lineup_col), ('away', cons.away_lineup_col)):
+        data_df[lineup_col] = data_df[lineup_col].fillna('[]')
+        data_df[cons.lineup_strength_col.format(pre=side)] = [
+            score_lineup(season_label, lineup)
+            for season_label, lineup in zip(data_df[cons.season_name_col], data_df[lineup_col])
+        ]
 
     return data_df

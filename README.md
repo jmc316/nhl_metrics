@@ -392,6 +392,11 @@ Generated files are saved under dated folders in output/season_predictions/{date
 - shap_{home}_{away}_{date}.png (per-game SHAP explanation charts)
 - season_results_probabilities_{date}_n{n}.csv and {season}_playoff_probability_{date}_n{n}.png (when playoff spot probabilities are requested)
 
+Playoff spot probabilities use `n` full season-and-bracket simulations, so raising
+`n` still increases runtime roughly linearly. Simulations reuse the registered
+game model while its champion version is unchanged and sample from game probabilities
+without running a separate winner prediction.
+
 Trained models are stored in the MLflow registry (`mlflow.db`, `mlruns/`), not as standalone files.
 
 Supporting model outputs are saved by season:
