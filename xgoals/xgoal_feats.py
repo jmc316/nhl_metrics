@@ -103,13 +103,13 @@ def build_event_frame(pbp_data_df):
     ev['periodNumber'] = ev['periodDescriptor'].str.get('number')
     ev['periodType'] = ev['periodDescriptor'].str.get('periodType')
 
-    # blocked-shot coordinates are reported in the blocking team's frame (180 degree rotated), so restore the true location
-    blocked = ev['typeDescKey'] == 'blocked-shot'
-    ev.loc[blocked, ['xCoord', 'yCoord']] = -ev.loc[blocked, ['xCoord', 'yCoord']]
+    # eventOwnerTeamId is the shooting team for every shot type, and coordinates are already in the rink's frame
+    ev['shotTeamId'] = ev['eventOwnerTeamId']
 
-    # eventOwnerTeamId of a blocked-shot is the BLOCKING team, so the shooting team is the other team
-    other_team = ev['homeTeamId'].where(ev['eventOwnerTeamId'] == ev['awayTeamId'], ev['awayTeamId'])
-    ev['shotTeamId'] = ev['eventOwnerTeamId'].where(ev['typeDescKey'] != 'blocked-shot', other_team)
+    # zoneCode of an opponent's block is from the blocker's side, so flip it to the owner's side like other events
+    opponent_block = ((ev['typeDescKey'] == 'blocked-shot')
+                      & ~ev['details'].str.get('reason').isin(['teammate-blocked', 'other-block']))
+    ev.loc[opponent_block, 'zoneCode'] = ev.loc[opponent_block, 'zoneCode'].replace({'O': 'D', 'D': 'O'})
 
     # +1 means the shooting team attacks the net at x=+89 (the home team attacks right when it defends left)
     # events without 'homeTeamDefendingSide' stay NaN and are dropped later
