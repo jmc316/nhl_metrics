@@ -14,6 +14,7 @@ from features.features import feature_data_load
 from torch_nn.compare_lineup_ridge import SEEDS, walk_forward_probs
 
 RIDGE_COL = 'rel_lineup_ridge'
+NEUTRAL_COL = 'rel_lineup_ridge_neutral'
 STRENGTH_COL = cons.lineup_strength_col.format(pre='rel')
 
 
@@ -30,20 +31,24 @@ def report_player_fit(player_rows):
 def main():
     scores, player_rows = pr.ridge_game_scores()
     report_player_fit(player_rows)
+    neutral_scores, _ = pr.ridge_game_scores(neutral_context=True)
 
     data_df, feature_list = sklu.preprocess_feature_data(feature_data_load())
     data_df = data_df[data_df[cons.home_team_win_col].notna()].sort_values(
         [cons.game_id_col, cons.starttime_est_col, cons.home_team_name_col])
     data_df[RIDGE_COL] = data_df[cons.game_id_col].map(scores)
+    data_df[NEUTRAL_COL] = data_df[cons.game_id_col].map(neutral_scores)
     # games before ridge has any history get a neutral score, so every variant trains on the same games
     print(f'Games without a ridge score (set to 0): {int(data_df[RIDGE_COL].isna().sum())}')
-    data_df[RIDGE_COL] = data_df[RIDGE_COL].fillna(0)
+    data_df[[RIDGE_COL, NEUTRAL_COL]] = data_df[[RIDGE_COL, NEUTRAL_COL]].fillna(0)
 
     base_feats = [feat for feat in feature_list if feat != STRENGTH_COL]
     variants = {
         'current': feature_list,
         'add ridge': feature_list + [RIDGE_COL],
         'replace with ridge': base_feats + [RIDGE_COL],
+        'add neutral ridge': feature_list + [NEUTRAL_COL],
+        'replace with neutral': base_feats + [NEUTRAL_COL],
         'no lineup feature': base_feats,
     }
 

@@ -3,6 +3,27 @@ import pandas as pd
 import torch_nn.player_ridge as pr
 
 
+def test_context_features_only_use_earlier_games():
+    def game(game_id, date, player, team, xgf):
+        return {'gameId': game_id, 'gameDate': date, 'playerId': player, 'teamId': team,
+                'opponentTeamId': 30 - team, 'homeOrAway': 'home' if team == 10 else 'away',
+                'hasShiftData': True, 'xGF_5v5': xgf, 'xGA_5v5': 0.0, 'toiSecs_5v5': 600}
+
+    games = pd.DataFrame([game(1, '2021-10-01', 1, 10, 1.0), game(1, '2021-10-01', 2, 20, 0.0),
+                          game(2, '2021-10-03', 1, 10, 5.0), game(2, '2021-10-03', 2, 20, 0.0)])
+    changed = games.copy()
+    changed.loc[changed['gameId'] == 2, 'xGF_5v5'] = 50.0
+
+    cols = [col for group in pr.CONTEXT_GROUPS.values() for col in group]
+    second_game = games[games['gameId'] == 2]
+    features = pr.add_context_features(second_game, games)
+
+    pd.testing.assert_frame_equal(features[cols], pr.add_context_features(second_game, changed)[cols])
+    assert features['is_home'].tolist() == [1, 0]
+    # the away player's opponent is the home team, which had the stronger first game
+    assert features['opp_xGF_per60'].iloc[1] == features['team_xGF_per60'].iloc[0]
+
+
 def test_pregame_features_only_use_earlier_games():
     games = pd.DataFrame([{'seasonName': '20212022', 'gameId': game_id, 'gameDate': date, 'playerId': 1,
                            'hasShiftData': True,

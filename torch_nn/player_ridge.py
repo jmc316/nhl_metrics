@@ -115,6 +115,122 @@ def feature_columns(states_df):
     return [col for col in states_df.columns if col not in ('playerId', 'gameDate', 'expected_toi_5v5')] + ['is_defense']
 
 
+TEAM_HALFLIFE = 20  # games
+TEAM_SHRINK_GAMES = 5  # pulls the rates of teams with little history toward the league rate
+
+# context features by group, added with add_context_features
+CONTEXT_GROUPS = {
+    'opponent': ['opp_xGF_per60', 'opp_xGA_per60'],
+    'team': ['team_xGF_per60', 'team_xGA_per60'],
+    'home': ['is_home'],
+    'relative': ['rel_xgd_per60'],
+}
+CONTEXT_COLS = [col for group in CONTEXT_GROUPS.values() for col in group]
+
+
+def _team_game_totals(games_df):
+    '''Total each team's skater on-ice 5v5 xG and ice time in every game that has shift data.'''
+    df = games_df[games_df['hasShiftData'].astype(bool)]
+
+    return df.groupby(['teamId', 'gameDate', 'gameId'], as_index=False)[['xGF_5v5', 'xGA_5v5', 'toiSecs_5v5']].sum()
+
+
+def team_states(games_df):
+    '''
+    Summarize each team's 5v5 xG rates after every one of its games, using that game and the ones before it.
+
+    Returns:
+    pd.DataFrame: teamId, gameDate, xGF_per60 and xGA_per60.
+    '''
+
+    totals = _team_game_totals(games_df).sort_values(['teamId', 'gameDate', 'gameId']).reset_index(drop=True)
+    team = totals['teamId']
+    cols = ['xGF_5v5', 'xGA_5v5', 'toiSecs_5v5']
+    means = totals[cols].groupby(team).ewm(halflife=TEAM_HALFLIFE).mean().droplevel(0).sort_index()
+    decay = 0.5 ** (1 / TEAM_HALFLIFE)
+    effective_games = (1 - decay ** (totals.groupby('teamId').cumcount() + 1)) / (1 - decay)
+
+    first_date = totals.groupby('teamId')['gameDate'].transform('min')
+    first = totals[totals['gameDate'] == first_date]  # opening games stand in for the league average
+    typical_toi = first['toiSecs_5v5'].mean()
+    states = totals[['teamId', 'gameDate']].copy()
+    for stat in ('xGF', 'xGA'):
+        league = first[f'{stat}_5v5'].sum() / first['toiSecs_5v5'].sum()
+        total = means[f'{stat}_5v5'] * effective_games + TEAM_SHRINK_GAMES * typical_toi * league
+        toi = means['toiSecs_5v5'] * effective_games + TEAM_SHRINK_GAMES * typical_toi
+        states[f'{stat}_per60'] = total * 3600 / toi
+
+    return states
+
+
+def relative_states(games_df):
+    '''
+    Each player's on-ice 5v5 xG differential per 60 minus his team's in the same games, after each of his games.
+
+    Returns:
+    pd.DataFrame: playerId, gameDate and rel_xgd_per60.
+    '''
+
+    totals = _team_game_totals(games_df)
+    totals['team_rate'] = (totals['xGF_5v5'] - totals['xGA_5v5']) / totals['toiSecs_5v5'].replace(0, np.nan)
+    df = games_df.merge(totals[['teamId', 'gameId', 'team_rate']], on=['teamId', 'gameId'], how='left')
+    df = df.sort_values(['playerId', 'gameDate', 'gameId']).reset_index(drop=True)
+    has_shifts = df['hasShiftData'].astype(bool)
+    player = df['playerId']
+
+    values = pd.DataFrame({
+        'rel': (df['xGF_5v5'] - df['xGA_5v5'] - df['toiSecs_5v5'] * df['team_rate']).where(has_shifts, 0).fillna(0),
+        'toi': df['toiSecs_5v5'].where(has_shifts, 0).astype(float),
+    })
+    means = values.groupby(player).ewm(halflife=LONG_HALFLIFE).mean().droplevel(0).sort_index()
+    decay = 0.5 ** (1 / LONG_HALFLIFE)
+    effective_games = (1 - decay ** (df.groupby('playerId').cumcount() + 1)) / (1 - decay)
+
+    states = df[['playerId', 'gameDate']].copy()
+    states['rel_xgd_per60'] = (means['rel'] * effective_games * 3600
+                               / (means['toi'] * effective_games + SHRINK_SECS))
+
+    return states
+
+
+def _join_earlier(rows_df, states_df, key, state_key):
+    '''Join to each row the latest state of rows_df[key] from strictly before the row's gameDate.'''
+    rows = pd.DataFrame({state_key: rows_df[key].to_numpy(), 'date': pd.to_datetime(rows_df['gameDate']).to_numpy(),
+                         'order': np.arange(len(rows_df))})
+    states = states_df.assign(date=pd.to_datetime(states_df['gameDate'])).drop(columns='gameDate')
+    joined = pd.merge_asof(rows.sort_values('date'), states.sort_values('date', kind='stable'), on='date',
+                           by=state_key, allow_exact_matches=False)
+    joined = joined.sort_values('order').drop(columns=['date', 'order', state_key])
+
+    return joined.set_index(rows_df.index)
+
+
+def add_context_features(rows_df, games_df):
+    '''
+    Add the CONTEXT_GROUPS features, each known before the game.
+
+    Parameters:
+    rows_df (pd.DataFrame): Rows with playerId, gameDate, teamId, opponentTeamId and homeOrAway.
+    games_df (pd.DataFrame): Player-game table that supplies the history.
+
+    Returns:
+    pd.DataFrame: rows_df with the context features.
+    '''
+
+    teams = team_states(games_df)
+    result = rows_df.copy()
+    for prefix, key in (('team', 'teamId'), ('opp', 'opponentTeamId')):
+        joined = _join_earlier(rows_df, teams, key, 'teamId')
+        for stat in ('xGF_per60', 'xGA_per60'):
+            # a team with no earlier game gets the average of all known team states
+            result[f'{prefix}_{stat}'] = joined[stat].fillna(teams[stat].mean())
+    result['is_home'] = (rows_df['homeOrAway'] == 'home').astype(float)
+    result['rel_xgd_per60'] = _join_earlier(rows_df, relative_states(games_df), 'playerId',
+                                            'playerId')['rel_xgd_per60'].fillna(0)
+
+    return result
+
+
 def monthly_predict(train_df, apply_df, feature_cols):
     '''
     Predict each calendar month of apply_df with a ridge model trained on every player-game before that month.
@@ -149,9 +265,13 @@ def lineup_rows(sched_df, goalie_ids):
     return rows[~rows['playerId'].isin(goalie_ids)].reset_index(drop=True)
 
 
-def ridge_game_scores():
+def ridge_game_scores(neutral_context=False):
     '''
     Build the walk-forward ridge lineup score of every completed game.
+
+    Parameters:
+    neutral_context (bool, optional): Score lineups with an average team, opponent and venue, so the score reflects
+        only the players. Training and the player-game predictions are unchanged.
 
     Returns:
     tuple: (scores, player_rows) where scores is a Series of home minus away scores indexed by gameId (NaN for the
@@ -160,11 +280,12 @@ def ridge_game_scores():
 
     games_df = load_player_games()
     states = player_states(games_df)
-    feature_cols = feature_columns(states)
+    feature_cols = feature_columns(states) + CONTEXT_COLS
     defense_ids = set(games_df.loc[games_df['positionGroup'].str.upper().str.startswith('D'), 'playerId'])
 
     player_rows = add_pregame_features(games_df, states)
     player_rows['is_defense'] = player_rows['playerId'].isin(defense_ids).astype(float)
+    player_rows = add_context_features(player_rows, games_df)
     train_df = player_rows[player_rows['hasShiftData'].astype(bool) & (player_rows[WEIGHT_COL] > 0)]
     player_rows['ridge_pred'] = monthly_predict(train_df, player_rows, feature_cols)
 
@@ -177,6 +298,13 @@ def ridge_game_scores():
 
     lineups = add_pregame_features(lineup_rows(sched_df, goalie_ids), states)
     lineups['is_defense'] = lineups['playerId'].isin(defense_ids).astype(float)
+    sides = games_df.drop_duplicates(['gameId', 'homeOrAway']).set_index(['gameId', 'homeOrAway'])
+    lineups = lineups.join(sides[['teamId', 'opponentTeamId']], on=[cons.game_id_col, 'side'])
+    lineups = add_context_features(lineups.assign(homeOrAway=lineups['side']), games_df)
+    if neutral_context:
+        # any constant cancels in a linear model's home minus away difference
+        for group in ('opponent', 'team', 'home'):
+            lineups[CONTEXT_GROUPS[group]] = train_df[CONTEXT_GROUPS[group]].mean().to_numpy()
     lineups['ridge_pred'] = monthly_predict(train_df, lineups, feature_cols)
 
     lineups['weighted'] = lineups['ridge_pred'] * lineups['expected_toi_5v5']
