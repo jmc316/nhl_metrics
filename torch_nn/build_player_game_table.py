@@ -157,18 +157,53 @@ def game_rows(players_df, shifts_df, shots_df):
     return skaters[ID_COLS + BOXSCORE_COLS + INDIVIDUAL_COLS + ON_ICE_COLS + ['xGD_per60_5v5', 'hasShiftData']], checks
 
 
-def build_season(season):
+def data_seasons():
+    '''Every season with saved boxscore stats.'''
+    return sorted(name[:8] for name in os.listdir(cons.player_game_data_folder) if name.endswith('.csv'))
+
+
+def saved_game_ids(folder, filename):
+    '''The gameIds in a saved season file, read without loading its other columns.'''
+    path = os.path.join(folder, filename)
+
+    return set(pd.read_csv(path, usecols=[cons.game_id_col])[cons.game_id_col])
+
+
+def _pending_games(season):
+    '''Games missing from the saved table, or saved without shifts that have since arrived; None if no table.'''
+    filename = cons.player_game_table_filename.format(season=season)
+    if not os.path.exists(os.path.join(cons.player_game_table_folder, filename)):
+        return None
+
+    saved = pd.read_csv(os.path.join(cons.player_game_table_folder, filename),
+                        usecols=[cons.game_id_col, 'hasShiftData'])
+    players = saved_game_ids(cons.player_game_data_folder, cons.player_game_data_filename.format(season=season))
+    shifts = saved_game_ids(cons.player_shift_data_folder, cons.player_shift_data_filename.format(season=season))
+    gained_shifts = set(saved.loc[~saved['hasShiftData'], cons.game_id_col]) & shifts
+
+    return (players - set(saved[cons.game_id_col])) | gained_shifts
+
+
+def build_season(season, incremental=False):
     '''
     Build and save one season's player-game table.
 
     Parameters:
     season (str): Season name, e.g. '20252026'.
+    incremental (bool, optional): Only build games that are new or have gained shift data, keeping the saved rows of
+        the others. Rebuild in full after changing the table's logic.
 
     Returns:
-    pd.DataFrame: The saved table.
+    pd.DataFrame: The saved table, or None if an incremental build had nothing to add.
     '''
 
+    pending = _pending_games(season) if incremental else None
+    if pending is not None and not pending:
+        return None
+
     players_df = csvLoad(cons.player_game_data_folder, cons.player_game_data_filename.format(season=season))
+    if pending is not None:
+        players_df = players_df[players_df[cons.game_id_col].isin(pending)]
     shifts_df = csvLoad(cons.player_shift_data_folder, cons.player_shift_data_filename.format(season=season))
     pbp_df = csvLoad(cons.pbp_data_folder, cons.pbp_data_filename.format(season=season))
     xg_df = csvLoad(cons.xgoal_predictions_folder, cons.xgoal_predictions_filename.format(season=season))
@@ -189,15 +224,25 @@ def build_season(season):
         for key, value in checks.items():
             totals[key] = totals.get(key, 0) + value
 
-    table = pd.concat(frames, ignore_index=True)
-    csvSave(table, cons.player_game_table_folder, cons.player_game_table_filename.format(season=season))
+    if not frames:
+        print(f'{season}: no xG shots yet for {len(no_shots)} game(s)')
+        return None
 
+    table = pd.concat(frames, ignore_index=True)
     shot_count = max(totals['shots_5v5'], 1)
+    unmatched = '' if pending is not None else f'{len(set(shots) - set(players_df[cons.game_id_col]))} without boxscore stats, '
     print(f"{season}: {len(table)} rows from {len(frames)} games, "
           f"{int((~table['hasShiftData']).groupby(table[cons.game_id_col]).any().sum())} without shifts, "
-          f"{len(set(shots) - set(players_df[cons.game_id_col]))} without boxscore stats, {len(no_shots)} without shots; "
+          f"{unmatched}{len(no_shots)} without shots; "
           f"5v5 shots with 5 skaters a side {totals['shots_5_skaters'] / shot_count:.2%}, "
           f"shooter on ice {totals['shooter_on_ice'] / shot_count:.2%}")
+
+    if pending is not None:
+        saved = csvLoad(cons.player_game_table_folder, cons.player_game_table_filename.format(season=season))
+        saved = saved[~saved[cons.game_id_col].isin(table[cons.game_id_col])]
+        table = pd.concat([saved, table], ignore_index=True).sort_values(cons.game_id_col, kind='stable',
+                                                                          ignore_index=True)
+    csvSave(table, cons.player_game_table_folder, cons.player_game_table_filename.format(season=season))
 
     return table
 
@@ -207,9 +252,7 @@ def main():
     parser.add_argument('--season', dest='seasons', nargs='+', help='Only build these season names, e.g. 20252026')
     args = parser.parse_args()
 
-    seasons = args.seasons or sorted(name[:8] for name in os.listdir(cons.player_game_data_folder)
-                                     if name.endswith('.csv'))
-    for season in seasons:
+    for season in args.seasons or data_seasons():
         build_season(season)
 
 

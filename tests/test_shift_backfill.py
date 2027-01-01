@@ -1,6 +1,6 @@
 import pandas as pd
 
-from torch_nn.backfill_player_shift_data import _parse_json_shifts
+from player_data.player_shift_data import _parse_json_shifts
 
 
 def test_json_shifts_skip_repeated_rows_and_teams_not_in_the_game():

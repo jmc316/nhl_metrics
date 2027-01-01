@@ -37,7 +37,7 @@ including per-game SHAP explanations.
   - running current, historical, or date-range predictions
   - running playoff probability simulations
 - Provides `daily_update.py` to run the full pipeline (schedule, odds, play-by-play,
-  xG, starting goalies, game features, training, and predictions) without prompts.
+  player game and shift data, xG, starting goalies, game features, training, and predictions) without prompts.
 
 All outbound NHL and odds requests are isolated in the `api/` package. Application
 modules use its fetch functions so HTTP endpoints and connection setup remain in one
@@ -67,6 +67,16 @@ the flag after changing the feature logic.
 python daily_update.py xgoal --incremental
 ```
 
+The `talent-data` stage (part of `game`) adds only new games to the player-game table
+(`output/player_game_table`) and the 5v5 stints (`output/rapm_stints`), then refits
+the monthly RAPM ratings (`output/rapm_ratings`). Saved rows keep the xG values they
+were built with, so after changing the xG or table logic rebuild both in full:
+
+```bash
+python -m torch_nn.build_player_game_table
+python -m rapm.build_stints
+```
+
 The interactive "Update range of historic predictions" option loads the saved features
 once and asks whether to render the per-date SHAP, standings, playoff tree, and
 bankroll images. Answer no to skip them; all CSVs and MLflow metrics are still written.
@@ -84,6 +94,9 @@ The model is trained on the following relative (home-minus-away, unless noted) a
 - Relative team Elo rating
 - Home team's regular season game-number percentage (a proxy for how far into the season the game falls)
 - Relative lineup strength (weighted value of each team's active roster)
+- Relative RAPM: each skater's 5v5 xG impact from ridge regression on earlier stints, weighted by expected ice time ([rapm/](rapm/features.py))
+- Relative finishing talent: extra goals expected from the dressed skaters' past goals above xG
+- Relative goalie talent: the starting goalies' past goals saved above xG per shot
 - Relative days of rest and games played over the last 3 days
 - Relative penalty kill percentage over the last 15 games
 - Relative corsi percentage over the last 3 games
@@ -402,6 +415,8 @@ Trained models are stored in the MLflow registry (`mlflow.db`, `mlruns/`), not a
 Supporting model outputs are saved by season:
 
 - `output/pbp_data/{season}_pbp_data.csv`: raw completed-game play-by-play events.
+- `output/player_game_data/{season}_player_game_data.csv`: boxscore stats per player per completed game.
+- `output/player_shift_data/{season}_player_shift_data.csv`: one row per player shift per completed game.
 - `output/xgoal_feature_sets/{season}_xgoal_features.csv`: engineered shot rows.
 - `output/xgoal_predictions/{season}_xgoal_predictions.csv`: shot-level xG and identifiers.
 - `output/xgoal_game_level/{season}_xgoal_game.csv`: aggregated home/away xG, goals, and eligible shots.
@@ -423,6 +438,7 @@ Supporting model outputs are saved by season:
 - pred_returns.py: Kelly and flat-stake returns tracking, plus Kelly bet sizing
 - analyze.py: prediction accuracy, live performance metrics, and alerts
 - start_goalie/: starting-goalie candidates and features, XGBoost training and inference, and schedule simulation
+- player_data/: completed-game boxscore stat and shift updates
 - xgoals/: completed-game play-by-play updates, shot feature engineering, XGBoost xG training, and event/game-level predictions
 - constants.py: shared column names, paths, thresholds, and odds settings
 - postseason/: playoff series and bracket simulation logic (playoffs.py, playoff_matchup.py)

@@ -13,7 +13,7 @@ import constants as cons
 import utils.player_feat_utils as pl_ut
 
 from utils.file_utils import csvLoad, csvSave
-from torch_nn.build_player_game_table import event_seconds, on_ice_matrix
+from torch_nn.build_player_game_table import data_seasons, event_seconds, on_ice_matrix, saved_game_ids
 
 HOME_COLS = [f'home_{i}' for i in range(1, 6)]
 AWAY_COLS = [f'away_{i}' for i in range(1, 6)]
@@ -95,10 +95,37 @@ def game_stints(players_df, shifts_df, shots_df):
     return stints[STINT_COLS]
 
 
-def build_season(season):
-    '''Build and save one season's stints.'''
+def _pending_games(season):
+    '''Games with boxscore stats and shifts that are not in the saved stints; None if there are no stints.'''
+    filename = cons.rapm_stints_filename.format(season=season)
+    if not os.path.exists(os.path.join(cons.rapm_stints_folder, filename)):
+        return None
+
+    players = saved_game_ids(cons.player_game_data_folder, cons.player_game_data_filename.format(season=season))
+    shifts = saved_game_ids(cons.player_shift_data_folder, cons.player_shift_data_filename.format(season=season))
+
+    return (players & shifts) - saved_game_ids(cons.rapm_stints_folder, filename)
+
+
+def build_season(season, incremental=False):
+    '''
+    Build and save one season's stints.
+
+    Parameters:
+    season (str): Season name, e.g. '20252026'.
+    incremental (bool, optional): Only build games missing from the saved stints, keeping the others.
+
+    Returns:
+    pd.DataFrame: The saved stints, or None if an incremental build had nothing to add.
+    '''
+
+    pending = _pending_games(season) if incremental else None
+    if pending is not None and not pending:
+        return None
 
     players_df = csvLoad(cons.player_game_data_folder, cons.player_game_data_filename.format(season=season))
+    if pending is not None:
+        players_df = players_df[players_df[cons.game_id_col].isin(pending)]
     shifts_df = csvLoad(cons.player_shift_data_folder, cons.player_shift_data_filename.format(season=season))
     pbp_df = csvLoad(cons.pbp_data_folder, cons.pbp_data_filename.format(season=season))
     xg_df = csvLoad(cons.xgoal_predictions_folder, cons.xgoal_predictions_filename.format(season=season))
@@ -107,6 +134,8 @@ def build_season(season):
     shots = dict(tuple(event_seconds(pbp_df, xg_df).groupby(cons.game_id_col)))
 
     game_ids = [game_id for game_id in players_df[cons.game_id_col].unique() if game_id in shifts and game_id in shots]
+    if not game_ids:
+        return None
     players = dict(tuple(players_df.groupby(cons.game_id_col)))
     names = player_names(players_df)
 
@@ -114,10 +143,15 @@ def build_season(season):
                         for game_id in sorted(game_ids)], ignore_index=True)
     for col in HOME_COLS + AWAY_COLS:
         stints[f'{col}_name'] = stints[col].map(names)
-    os.makedirs(cons.rapm_stints_folder, exist_ok=True)
-    csvSave(stints, cons.rapm_stints_folder, cons.rapm_stints_filename.format(season=season))
     print(f'{season}: {len(stints)} stints from {len(game_ids)} games, '
           f"{stints['durationSecs'].sum() / 60 / len(game_ids):.1f} 5v5 minutes per game")
+
+    if pending is not None:
+        saved = csvLoad(cons.rapm_stints_folder, cons.rapm_stints_filename.format(season=season))
+        stints = pd.concat([saved, stints], ignore_index=True).sort_values(
+            [cons.game_id_col, 'startSecs'], kind='stable', ignore_index=True)
+    os.makedirs(cons.rapm_stints_folder, exist_ok=True)
+    csvSave(stints, cons.rapm_stints_folder, cons.rapm_stints_filename.format(season=season))
 
     return stints
 
@@ -127,9 +161,7 @@ def main():
     parser.add_argument('--season', dest='seasons', nargs='+', help='Only build these season names, e.g. 20252026')
     args = parser.parse_args()
 
-    seasons = args.seasons or sorted(name[:8] for name in os.listdir(cons.player_game_data_folder)
-                                     if name.endswith('.csv'))
-    for season in seasons:
+    for season in args.seasons or data_seasons():
         build_season(season)
 
 

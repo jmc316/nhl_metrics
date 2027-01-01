@@ -1,8 +1,8 @@
 '''
 Save every player's boxscore stats for each completed game to one CSV file per season.
 
-Run from the project root with `python -m torch_nn.backfill_player_game_stats`. Games already saved
-are skipped, so an interrupted run can be restarted and later runs only fetch new games.
+The daily update calls this; run it alone from the project root with `python -m player_data.player_game_data`.
+Games already saved are skipped, so an interrupted run can be restarted and later runs only fetch new games.
 '''
 
 import argparse
@@ -89,13 +89,13 @@ def _save_season(season, frames):
     csvSave(season_df, cons.player_game_data_folder, cons.player_game_data_filename.format(season=season))
 
 
-def backfill_player_game_stats(sched_df=None, seasons=None):
+def update_player_game_data(sched_df=None, seasons=None):
     '''
     Fetch player stats for every completed game in the schedule that has not been saved yet.
 
     Parameters:
     sched_df (pd.DataFrame, optional): Schedule data. Defaults to all saved season schedules.
-    seasons (list, optional): Season names to limit the backfill to. Defaults to all seasons.
+    seasons (list, optional): Season names to limit the update to. Defaults to all seasons.
 
     Returns:
     list: gameIds that could not be fetched.
@@ -152,11 +152,11 @@ def backfill_player_game_stats(sched_df=None, seasons=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Backfill per-game player stats from NHL boxscores.')
-    parser.add_argument('--season', dest='seasons', nargs='+', help='Only backfill these season names, e.g. 20252026')
+    parser = argparse.ArgumentParser(description='Update per-game player stats from NHL boxscores.')
+    parser.add_argument('--season', dest='seasons', nargs='+', help='Only update these season names, e.g. 20252026')
     args = parser.parse_args()
 
-    backfill_player_game_stats(seasons=args.seasons)
+    update_player_game_data(seasons=args.seasons)
 
 
 if __name__ == '__main__':

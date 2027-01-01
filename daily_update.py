@@ -12,6 +12,8 @@ from start_goalie.start_goalie import (
     train_daily_start_goalie_model,
     update_start_goalie_features,
 )
+from player_data.player_game_data import update_player_game_data
+from player_data.player_shift_data import update_player_shift_data
 from xgoals.player_cache import update_player_cache_from_pbp
 from xgoals.play_by_play import update_pbp_data
 from xgoals.xgoal import (
@@ -21,6 +23,7 @@ from xgoals.xgoal import (
     update_xgoal_feature_sets,
 )
 from features.features import update_game_features
+from rapm.features import update_talent_data
 from trn_inf import train_model, yesterday_predict, todate_predict
 
 
@@ -37,6 +40,12 @@ def refresh_raw_data():
 
     print('\n--- UPDATING PLAY-BY-PLAY DATA ---')
     pbp_data_df = update_pbp_data()
+
+    print('\n--- UPDATING PLAYER GAME DATA ---')
+    update_player_game_data()
+
+    print('\n--- UPDATING PLAYER SHIFT DATA ---')
+    update_player_shift_data()
 
     print('\n--- UPDATING PLAYER CACHE ---')
     update_player_cache_from_pbp(pbp_data_df)
@@ -92,6 +101,12 @@ def predict_start_goalies():
     return run_start_goalie_inference()
 
 
+def build_talent_data():
+    '''Add new games to the player-game table and 5v5 stints and refit the RAPM ratings.'''
+    print('\n--- UPDATING PLAYER TALENT DATA ---')
+    return update_talent_data()
+
+
 def build_game_features():
     '''Build and save game-outcome model features from saved inputs.'''
     print('\n--- UPDATING SKL FEATURES ---')
@@ -121,6 +136,7 @@ STAGES = (
     ('goalie-features', 'build_start_goalie_feature_data'),
     ('goalie-train', 'train_start_goalies'),
     ('goalie-predict', 'predict_start_goalies'),
+    ('talent-data', 'build_talent_data'),
     ('game-features', 'build_game_features'),
     ('game-train', 'train_game_model'),
     ('game-predict', 'make_game_predictions'),
@@ -129,7 +145,7 @@ STAGES = (
 STAGE_GROUPS = {
     'xgoal': ('xgoal-features', 'xgoal-train', 'xgoal-predict'),
     'goalies': ('goalie-features', 'goalie-train', 'goalie-predict'),
-    'game': ('game-features', 'game-train', 'game-predict'),
+    'game': ('talent-data', 'game-features', 'game-train', 'game-predict'),
 }
 
 

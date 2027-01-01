@@ -2,6 +2,7 @@ import os
 
 import pandas as pd
 import constants as cons
+import rapm.features as talent
 
 from utils.file_utils import csvLoad, csvSave
 from features.feat_team import team_features_update
@@ -126,6 +127,13 @@ def feat_update(data_df=None, term_out=True, save_feat_data=False, verbose=False
     team_feat_df, _ = team_features_update(data_df, verbose)
     player_feat_df, _ = player_features_update(data_df, verbose, player_value_formula=player_value_formula)
     goalie_feat_df, _ = goalie_features_update(data_df, verbose)
+
+    # RAPM, finishing and goalie talent need the lineups and starting goalies together
+    games_df = data_df
+    if games_df is None or games_df.empty:
+        games_df = merge_predicted_starters(prepare_sched_df_features(load_sched_df()),
+                                            load_start_goalie_predictions())
+    player_feat_df[talent.FEATURE_COLS] = talent.game_features(games_df).to_numpy()
 
     # The individual builders only save their own files when they load the schedule themselves.
     if save_feat_data and data_df is not None and not data_df.empty:

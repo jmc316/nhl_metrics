@@ -53,6 +53,10 @@ def test_lineup_values_weight_by_ice_time_and_treat_unknown_players_as_average()
     scores = rapm_scores(lineups, ratings)
 
     assert scores.loc[1] == pytest.approx(0.6 * 900 / 1200 - 0.1)
+    # upcoming games past the latest fit use it; games before the first fit have no value
+    later = rapm_scores(lineups.assign(gameDate='2025-03-01'), ratings)
+    assert later.loc[1] == pytest.approx(scores.loc[1])
+    assert np.isnan(rapm_scores(lineups.assign(gameDate='2024-10-01'), ratings).loc[1])
 
 
 def make_stints(month, home_xg, count=40):

@@ -1,8 +1,8 @@
 '''
 Save one row per player shift for every completed game, with an HTML fallback for missing or wrong JSON data.
 
-Run from the project root with `python -m torch_nn.backfill_player_shift_data`.
-Games already saved are skipped, so an interrupted backfill can be resumed.
+The daily update calls this; run it alone from the project root with `python -m player_data.player_shift_data`.
+Games already saved are skipped, so an interrupted run can be resumed.
 '''
 
 import argparse
@@ -217,7 +217,7 @@ def _save_season(season, frames):
             cons.player_shift_data_filename.format(season=season))
 
 
-def backfill_player_shift_data(sched_df=None, seasons=None, dry_run=False):
+def update_player_shift_data(sched_df=None, seasons=None, dry_run=False):
     '''
     Fetch player shifts for every completed game not already present in the season CSV.
 
@@ -228,7 +228,8 @@ def backfill_player_shift_data(sched_df=None, seasons=None, dry_run=False):
     if sched_df is None:
         sched_df = load_sched_df()
 
-    completed_df = sched_df.loc[sched_df[cons.last_period_col].notna()]
+    completed_df = sched_df.loc[sched_df[cons.last_period_col].notna()
+                                & ~sched_df[cons.game_id_col].isin(cons.player_shift_unavailable_game_ids)]
     if seasons:
         completed_df = completed_df.loc[completed_df[cons.season_name_col].isin(seasons)]
 
@@ -276,14 +277,14 @@ def backfill_player_shift_data(sched_df=None, seasons=None, dry_run=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Backfill per-player shift data from NHL shift charts.')
+    parser = argparse.ArgumentParser(description='Update per-player shift data from NHL shift charts.')
     parser.add_argument('--season', dest='seasons', nargs='+',
-                        help='Only backfill these season names, e.g. 20252026')
+                        help='Only update these season names, e.g. 20252026')
     parser.add_argument('--dry-run', action='store_true',
                         help='Fetch shifts without creating or updating CSV files')
     args = parser.parse_args()
 
-    backfill_player_shift_data(seasons=args.seasons, dry_run=args.dry_run)
+    update_player_shift_data(seasons=args.seasons, dry_run=args.dry_run)
 
 
 if __name__ == '__main__':

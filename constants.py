@@ -104,6 +104,9 @@ kelly_per_col = 'kellyPer_{size}'
 stake_multiplier_col = 'stakeMultiplier'
 lineup_strength_col = '{pre}_lineup_strength'
 lineup_strength_per60_col = '{pre}_lineup_strength_per60'
+rapm_col = 'rel_rapm'
+finishing_col = 'rel_finishing'
+goalie_talent_col = 'rel_goalie_talent'
 fake_tiebreaker_col = 'fakeTiebreaker'
 point_per_n_col = '{pre}PointsPer{n}Games'
 goal_diff_n_col = '{pre}GoalDiff{n}Games'
@@ -239,7 +242,7 @@ model_features = [elo_rat_col.format(pre='rel'), reg_game_num_perc_col.format(te
                   corsi_per_n_col.format(pre='rel', n=3),
                   xgoal_per_n_col.format(pre='rel', n=15), xgoal_per_n_col.format(pre='rel', n=30),
                   'ev_' + save_per_n_col.format(pre='rel', n=1), 'pp_' + save_per_n_col.format(pre='rel', n=15),
-                  venue_col.format(pre='rel')
+                  venue_col.format(pre='rel'), rapm_col, finishing_col, goalie_talent_col
                   ]
 
 output_folder = 'output/'
@@ -264,6 +267,8 @@ player_game_data_folder = output_folder + 'player_game_data/'
 player_game_data_filename = '{season}_player_game_data.csv'
 player_shift_data_folder = output_folder + 'player_shift_data/'
 player_shift_data_filename = '{season}_player_shift_data.csv'
+# neither the JSON nor the HTML shift reports of these games add up to the boxscore ice time
+player_shift_unavailable_game_ids = [2021020326, 2021021189]
 player_game_table_folder = output_folder + 'player_game_table/'
 player_game_table_filename = '{season}_player_game_table.csv'
 rapm_stints_folder = output_folder + 'rapm_stints/'

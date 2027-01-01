@@ -63,7 +63,8 @@ def preprocess_feature_data(data_df_in):
     data_df = data_df_in.copy()
 
     num_feats_nonwindow = [cons.elo_rat_col.format(pre='rel'), cons.reg_game_num_perc_col.format(team='home'),
-                           cons.lineup_strength_col.format(pre='rel')]
+                           cons.lineup_strength_col.format(pre='rel'), cons.rapm_col, cons.finishing_col,
+                           cons.goalie_talent_col]
     
     num_feats_window = []
     num_feats_window.append(cons.days_rest_col.format(pre='rel'))
@@ -368,7 +369,8 @@ def model_inference(data_df, feature_list, today_dt, rnd_prob=False, model=None)
                                        cons.mlflow_model_name, champion_version)
 
     predict_df = data_df.loc[data_df[cons.home_team_win_col].isna()].copy()
-    x_predict_df = predict_df[feature_list]
+    # a champion trained before a feature was added only gets the columns it was trained on
+    x_predict_df = predict_df[list(getattr(model, 'feature_names_in_', feature_list))]
     probs = model.predict_proba(x_predict_df)
     home_win_prob = probs[:, 1]  # column 1 = probability of class "1" (home win)
     away_win_prob = probs[:, 0]  # column 0 = probability of class "0" (away win)

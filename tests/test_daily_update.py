@@ -25,6 +25,7 @@ def test_run_daily_update_supports_groups_in_dependency_order(monkeypatch):
         'build_xgoal_features',
         'train_xgoal',
         'predict_xgoal',
+        'build_talent_data',
         'build_game_features',
         'train_game_model',
         'make_game_predictions',
@@ -115,7 +116,8 @@ def test_daily_update_uses_saved_goalie_features_and_predictions(monkeypatch, tm
     monkeypatch.setattr(daily_update, 'update_player_cache_from_pbp', Mock())
     monkeypatch.setattr(daily_update, 'get_current_rostered_goalies', Mock())
     monkeypatch.setattr(daily_update, 'update_venue_geolocations', Mock())
-    for name in ('update_odds_file', 'update_pbp_data', 'train_xgoal_model',
+    for name in ('update_odds_file', 'update_pbp_data', 'update_player_game_data', 'update_player_shift_data',
+                 'train_xgoal_model', 'update_talent_data',
                  'generate_xgoal_predictions', 'train_model', 'yesterday_predict',
                  'todate_predict'):
         monkeypatch.setattr(daily_update, name, Mock())

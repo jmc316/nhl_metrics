@@ -3,7 +3,6 @@ Finishing and goaltending talent: how far a shooter or goalie has beaten xG in e
 average.
 '''
 
-import numpy as np
 import pandas as pd
 import constants as cons
 import torch_nn.player_ridge as pr

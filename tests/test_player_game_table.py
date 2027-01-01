@@ -1,7 +1,28 @@
+import os
+
 import pandas as pd
 import pytest
 
-from torch_nn.build_player_game_table import BOXSCORE_COLS, game_rows
+import constants as cons
+
+from torch_nn.build_player_game_table import BOXSCORE_COLS, _pending_games, game_rows
+
+
+def test_incremental_build_picks_new_games_and_games_that_gained_shifts(monkeypatch, tmp_path):
+    folders = {name: f'{tmp_path}/{name}_' for name in ('data', 'shift', 'table')}
+    monkeypatch.setattr(cons, 'player_game_data_folder', folders['data'])
+    monkeypatch.setattr(cons, 'player_shift_data_folder', folders['shift'])
+    monkeypatch.setattr(cons, 'player_game_table_folder', folders['table'])
+    for folder, filename, games in (
+            (folders['data'], cons.player_game_data_filename, {'gameId': [1, 2, 3, 4]}),
+            (folders['shift'], cons.player_shift_data_filename, {'gameId': [1, 2]}),
+            (folders['table'], cons.player_game_table_filename,
+             {'gameId': [1, 2, 3], 'hasShiftData': [True, False, False]})):
+        os.makedirs(folder)
+        pd.DataFrame(games).to_csv(os.path.join(folder, filename.format(season='20242025')), index=False)
+
+    # 1 is complete, 2 has since gained shifts, 3 still has none and 4 is new
+    assert _pending_games('20242025') == {2, 4}
 
 
 def test_on_ice_shot_counts_credit_the_players_leaving_at_a_shift_change():
