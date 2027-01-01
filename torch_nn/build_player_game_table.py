@@ -55,6 +55,39 @@ def event_seconds(pbp_df, xg_df):
     return shots.drop(columns=['periodDescriptor', 'timeRemaining'])
 
 
+def on_ice_matrix(players_df, shifts_df, team_ids):
+    '''
+    Mark who was on the ice during every second of a game.
+
+    Parameters:
+    players_df (pd.DataFrame): Boxscore rows for every player in the game, including goalies.
+    shifts_df (pd.DataFrame): The game's shifts; must not be empty.
+    team_ids (pd.Series): The two teams' ids.
+
+    Returns:
+    tuple: (player_ids, on_ice with one row per player and one column per second, each player's team id,
+        goalie flags, per-second flags for 5v5 with both goalies in net).
+    '''
+
+    start = ((shifts_df['period'] - 1) * PERIOD_SECS + shifts_df['startTimeSecs']).to_numpy(dtype=int)
+    end = start + shifts_df['durationSecs'].to_numpy(dtype=int)
+    codes, player_ids = pd.factorize(shifts_df['playerId'])
+
+    on_ice = np.zeros((len(player_ids), end.max()), dtype=bool)
+    for code, first, last in zip(codes, start, end):
+        on_ice[code, first:last] = True
+
+    team = shifts_df.drop_duplicates('playerId').set_index('playerId')['teamId'].reindex(player_ids).to_numpy()
+    goalie_ids = players_df.loc[players_df['positionGroup'] == 'goalies', 'playerId']
+    is_goalie = np.isin(player_ids, goalie_ids)
+    full_strength = np.ones(on_ice.shape[1], dtype=bool)
+    for team_id in team_ids:
+        full_strength &= on_ice[(team == team_id) & ~is_goalie].sum(axis=0) == 5
+        full_strength &= on_ice[(team == team_id) & is_goalie].sum(axis=0) == 1
+
+    return player_ids, on_ice, team, is_goalie, full_strength
+
+
 def game_rows(players_df, shifts_df, shots_df):
     '''
     Build the skater rows for one game.
@@ -84,22 +117,7 @@ def game_rows(players_df, shifts_df, shots_df):
     if shifts_df.empty:
         skaters[ON_ICE_COLS] = np.nan
     else:
-        start = ((shifts_df['period'] - 1) * PERIOD_SECS + shifts_df['startTimeSecs']).to_numpy(dtype=int)
-        end = start + shifts_df['durationSecs'].to_numpy(dtype=int)
-        codes, player_ids = pd.factorize(shifts_df['playerId'])
-
-        # one row per player and one column per second of the game
-        on_ice = np.zeros((len(player_ids), end.max()), dtype=bool)
-        for code, first, last in zip(codes, start, end):
-            on_ice[code, first:last] = True
-
-        team = shifts_df.drop_duplicates('playerId').set_index('playerId')['teamId'].reindex(player_ids).to_numpy()
-        goalie_ids = players_df.loc[players_df['positionGroup'] == 'goalies', 'playerId']
-        is_goalie = np.isin(player_ids, goalie_ids)
-        full_strength = np.ones(on_ice.shape[1], dtype=bool)
-        for team_id in team_ids:
-            full_strength &= on_ice[(team == team_id) & ~is_goalie].sum(axis=0) == 5
-            full_strength &= on_ice[(team == team_id) & is_goalie].sum(axis=0) == 1
+        player_ids, on_ice, team, is_goalie, full_strength = on_ice_matrix(players_df, shifts_df, team_ids)
 
         shots = shots_df[is_5v5]
         # a shot at second t belongs to the shifts with start < t <= end, so goals go to players leaving the ice
